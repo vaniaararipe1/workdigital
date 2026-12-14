@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cortes TikTok</title>
+<style>
+  :root{--bg:#0d0d12;--card:#17171f;--line:#2a2a36;--txt:#f2f2f5;--mut:#9a9aab;--acc:#fe2c55;--acc2:#25f4ee;--ok:#3ddc84;--yel:#ffe500}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  header{padding:28px 24px 8px;max-width:1200px;margin:auto;display:flex;align-items:center;gap:14px}
+  header h1{margin:0;font-size:26px;letter-spacing:-.5px}
+  header h1 span{color:var(--acc)}
+  .badge{font-size:12px;padding:3px 10px;border-radius:99px;border:1px solid var(--line);color:var(--mut)}
+  .badge.on{border-color:var(--ok);color:var(--ok)}
+  main{max-width:1200px;margin:auto;padding:12px 24px 60px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;margin-bottom:18px}
+  .tabs{display:flex;gap:8px;margin-bottom:14px}
+  .tab{background:none;border:1px solid var(--line);color:var(--mut);padding:7px 14px;border-radius:99px;cursor:pointer}
+  .tab.on{background:var(--txt);color:#000;border-color:var(--txt)}
+  .row{display:flex;gap:10px}
+  input[type=text],input[type=number],select{background:#0f0f15;border:1px solid var(--line);color:var(--txt);padding:13px 14px;border-radius:10px;font-size:15px;width:100%}
+  input:focus,select:focus{outline:2px solid var(--acc2);border-color:transparent}
+  button.main{background:linear-gradient(90deg,var(--acc),#ff5b3a);color:#fff;border:0;padding:0 24px;border-radius:10px;font-weight:700;font-size:15px;cursor:pointer;white-space:nowrap}
+  button.main:disabled{opacity:.5;cursor:wait}
+  .drop{border:2px dashed var(--line);border-radius:12px;padding:26px;text-align:center;color:var(--mut);cursor:pointer}
+  .drop.hover{border-color:var(--acc2);color:var(--txt)}
+  details{margin-top:14px}
+  summary{cursor:pointer;color:var(--mut)}
+  .grid-opts{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;margin-top:12px}
+  .grid-opts label{font-size:13px;color:var(--mut);display:block}
+  .grid-opts select,.grid-opts input{padding:9px 10px;margin-top:4px;font-size:14px}
+  .chk{display:flex;align-items:center;gap:8px;margin-top:22px;color:var(--txt)!important}
+  .job-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap}
+  .job-head h2{margin:0;font-size:19px}
+  .mut{color:var(--mut);font-size:13px}
+  .bar{height:10px;background:#0f0f15;border-radius:99px;overflow:hidden;margin:14px 0 8px}
+  .bar>div{height:100%;background:linear-gradient(90deg,var(--acc2),var(--acc));width:0;transition:width .6s}
+  .logs{font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;color:var(--mut);max-height:150px;overflow:auto;background:#0f0f15;border-radius:10px;padding:10px;margin-top:10px;white-space:pre-wrap}
+  .clips{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:18px;margin-top:18px}
+  .clip{background:#0f0f15;border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
+  .media{position:relative;aspect-ratio:9/16;background:#000}
+  .media video,.media img{width:100%;height:100%;object-fit:cover;display:block}
+  .switch{position:absolute;top:8px;left:8px;display:flex;gap:4px;z-index:2}
+  .switch button{font-size:12px;border:0;border-radius:99px;padding:4px 10px;background:#000a;color:#fff;cursor:pointer}
+  .switch button.on{background:#fff;color:#000}
+  .score{position:absolute;top:8px;right:8px;background:var(--yel);color:#000;font-weight:800;border-radius:99px;padding:3px 10px;font-size:13px;z-index:2}
+  .info{padding:12px 14px;display:flex;flex-direction:column;gap:8px;flex:1}
+  .info h3{margin:0;font-size:15px;line-height:1.3}
+  .desc{font-size:13px;background:var(--card);border-radius:8px;padding:8px;color:#ddd}
+  .btns{display:flex;gap:6px;flex-wrap:wrap;margin-top:auto}
+  .btn{font-size:13px;text-decoration:none;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:7px 10px;cursor:pointer;background:none}
+  .btn.p{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
+  .btn:hover{border-color:var(--txt)}
+  .hist{display:flex;flex-direction:column;gap:8px}
+  .hist a{display:flex;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;color:var(--txt);text-decoration:none}
+  .hist a:hover{border-color:var(--mut)}
+  .st{font-size:12px;padding:2px 8px;border-radius:99px;background:#222;white-space:nowrap}
+  .st.ok{background:#173d29;color:var(--ok)} .st.err{background:#4a1520;color:#ff8da1}
+  .err{color:#ff8da1}
+  @media(max-width:600px){.row{flex-direction:column}button.main{padding:14px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>✂️ Cortes <span>TikTok</span></h1>
+  <span id="iaBadge" class="badge">verificando IA…</span>
+</header>
+<main>
+  <section class="card">
+    <div class="tabs">
+      <button class="tab on" data-t="url">Link do YouTube</button>
+      <button class="tab" data-t="file">Enviar arquivo</button>
+    </div>
+    <div id="t-url" class="row">
+      <input id="url" type="text" placeholder="Cole aqui o link do vídeo ou da live (https://www.youtube.com/watch?v=...)">
+      <button class="main" id="go">Gerar cortes</button>
+    </div>
+    <div id="t-file" style="display:none">
+      <label class="drop" id="drop">Arraste o vídeo aqui ou clique para escolher (MP4, MOV, MKV…)
+        <input id="file" type="file" accept="video/*" hidden></label>
+    </div>
+    <details>
+      <summary>Opções</summary>
+      <div class="grid-opts">
+        <label>Quantidade de cortes
+          <select id="num_clips"><option value="0">Automático</option>
+            <option>3</option><option>5</option><option>8</option><option>10</option><option>15</option><option>20</option><option>30</option></select></label>
+        <label>Duração mínima (s)<input id="min_dur" type="number" value="25" min="5" max="180"></label>
+        <label>Duração máxima (s)<input id="max_dur" type="number" value="75" min="10" max="600"></label>
+        <label>Escolha dos trechos
+          <select id="mode"><option value="auto">IA se disponível</option><option value="ia">Só IA (Claude)</option><option value="heuristica">Automática sem IA</option></select></label>
+        <label>Enquadramento vertical
+          <select id="layout"><option value="auto">Automático</option><option value="rosto">Seguir o rosto (corte 9:16)</option><option value="desfoque">Vídeo inteiro + fundo desfocado</option></select></label>
+        <label>Transcrição
+          <select id="transcription"><option value="auto">Legenda do YouTube (rápido) / Whisper</option><option value="whisper">Sempre Whisper (mais preciso)</option></select></label>
+        <label>Modelo Whisper
+          <select id="whisper_model"><option value="base">base (rápido)</option><option value="small" selected>small (equilibrado)</option><option value="medium">medium (preciso, lento)</option><option value="large-v3">large-v3 (máximo, precisa GPU)</option></select></label>
+        <label>Download
+          <select id="download"><option value="trechos">Só os trechos (ideal p/ lives)</option><option value="completo">Vídeo completo</option></select></label>
+        <label>Idioma
+          <select id="language"><option value="pt">Português</option><option value="en">Inglês</option><option value="es">Espanhol</option></select></label>
+        <label class="chk"><input id="subtitles" type="checkbox" checked> Legendas animadas no vídeo</label>
+        <label class="chk"><input id="hook_overlay" type="checkbox" checked> Título-gancho nos 3 primeiros segundos</label>
+      </div>
+    </details>
+    <p id="formErr" class="err"></p>
+  </section>
+
+  <section id="jobCard" class="card" style="display:none">
+    <div class="job-head">
+      <div><h2 id="jTitle"></h2><div class="mut" id="jMeta"></div></div>
+      <div class="btns" id="jBtns"></div>
+    </div>
+    <div class="bar"><div id="jBar"></div></div>
+    <div id="jMsg"></div>
+    <details><summary>Detalhes do processamento</summary><div class="logs" id="jLogs"></div></details>
+    <div class="clips" id="clips"></div>
+  </section>
+
+  <section class="card">
+    <h3 style="margin-top:0">Histórico</h3>
+    <div class="hist" id="hist"><span class="mut">Nenhum vídeo processado ainda.</span></div>
+  </section>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+let current = null, timer = null;
+
+document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === b));
+  $('#t-url').style.display = b.dataset.t === 'url' ? 'flex' : 'none';
+  $('#t-file').style.display = b.dataset.t === 'file' ? 'block' : 'none';
+});
+
+function options() {
+  const o = {};
+  ['num_clips','min_dur','max_dur'].forEach(k => o[k] = parseInt($('#'+k).value) || 0);
+  ['mode','layout','transcription','whisper_model','download','language'].forEach(k => o[k] = $('#'+k).value);
+  ['subtitles','hook_overlay'].forEach(k => o[k] = $('#'+k).checked);
+  if (o.max_dur < o.min_dur) o.max_dur = o.min_dur + 10;
+  return o;
+}
+
+$('#go').onclick = async () => {
+  $('#formErr').textContent = '';
+  const url = $('#url').value.trim();
+  if (!url) { $('#formErr').textContent = 'Cole o link do YouTube.'; return; }
+  $('#go').disabled = true;
+  try {
+    const r = await fetch('/api/jobs', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({url, ...options()})});
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.detail || 'Erro');
+    $('#url').value = '';
+    open_(j.id);
+  } catch (e) { $('#formErr').textContent = e.message; }
+  $('#go').disabled = false;
+};
+
+const drop = $('#drop');
+['dragover','dragenter'].forEach(ev => drop.addEventListener(ev, e => {e.preventDefault(); drop.classList.add('hover')}));
+['dragleave','drop'].forEach(ev => drop.addEventListener(ev, e => {e.preventDefault(); drop.classList.remove('hover')}));
+drop.addEventListener('drop', e => e.dataTransfer.files[0] && upload(e.dataTransfer.files[0]));
+$('#file').onchange = e => e.target.files[0] && upload(e.target.files[0]);
+
+function upload(file) {
+  const fd = new FormData();
+  fd.append('file', file); fd.append('options', JSON.stringify(options()));
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', '/api/jobs/upload');
+  xhr.upload.onprogress = e => drop.textContent = `Enviando… ${Math.round(e.loaded / e.total * 100)}%`;
+  xhr.onload = () => {
+    drop.textContent = 'Arraste outro vídeo aqui ou clique para escolher';
+    if (xhr.status === 200) open_(JSON.parse(xhr.responseText).id);
+    else $('#formErr').textContent = 'Falha no envio.';
+  };
+  xhr.send(fd);
+}
+
+function fmt(s) { s = Math.round(s); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60;
+  return (h ? h+':'+String(m).padStart(2,'0') : m) + ':' + String(x).padStart(2,'0'); }
+function esc(s) { return (s||'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+function open_(id) {
+  current = id; location.hash = id;
+  $('#clips').innerHTML = ''; rendered = {};
+  $('#jobCard').style.display = 'block';
+  $('#jobCard').scrollIntoView({behavior:'smooth'});
+  poll();
+}
+
+let rendered = {};
+async function poll() {
+  clearTimeout(timer);
+  if (!current) return;
+  const r = await fetch('/api/jobs/' + current);
+  if (!r.ok) return;
+  const j = await r.json();
+  $('#jTitle').textContent = j.title;
+  $('#jMeta').textContent = [j.duration ? 'Duração ' + fmt(j.duration) : '', j.analysis ? 'Seleção: ' + j.analysis : '', j.status].filter(Boolean).join(' · ');
+  $('#jBar').style.width = j.progress + '%';
+  $('#jMsg').innerHTML = j.status === 'erro' ? `<span class="err">${esc(j.message)}</span>` : esc(j.message);
+  $('#jLogs').textContent = j.logs.join('\n');
+  $('#jBtns').innerHTML = j.clips.length ? `<a class="btn p" href="/api/jobs/${j.id}/zip">⬇ Baixar todos (ZIP)</a>` : '';
+  for (const c of j.clips) if (!rendered[c.num]) { rendered[c.num] = 1; $('#clips').insertAdjacentHTML('beforeend', clipHTML(j, c)); }
+  if (j.status === 'processando' || j.status === 'na fila') timer = setTimeout(poll, 2000);
+  else history_();
+}
+
+function clipHTML(j, c) {
+  const base = `/files/${j.id}/`, dl = `/download/${j.id}/`;
+  const v = `<video src="${base}${c.video}" controls preload="metadata" playsinline ${c.thumb ? `poster="${base}${c.thumb}"` : ''}></video>`;
+  return `<div class="clip" id="c${c.num}">
+    <div class="media">
+      <div class="switch"><button class="on" onclick="sw(this,'v')">Vídeo</button>${c.thumb ? `<button onclick="sw(this,'t')">Thumb</button>` : ''}</div>
+      <span class="score" title="Potencial viral estimado">${c.score}</span>
+      <div class="v">${v}</div>
+      ${c.thumb ? `<div class="t" style="display:none;height:100%"><img src="${base}${c.thumb}" alt="Thumb do corte ${c.num}"></div>` : ''}
+    </div>
+    <div class="info">
+      <h3>${c.num}. ${esc(c.title)}</h3>
+      <div class="mut">${fmt(c.start)}–${fmt(c.end)} · ${Math.round(c.duration)}s${c.source_link ? ` · <a class="mut" href="${c.source_link}" target="_blank">ver no original</a>` : ''}</div>
+      ${c.reason ? `<div class="mut">💡 ${esc(c.reason)}</div>` : ''}
+      ${c.description ? `<div class="desc">${esc(c.description)}</div>` : ''}
+      <div class="btns">
+        <a class="btn p" href="${dl}${c.video}">⬇ MP4</a>
+        ${c.thumb ? `<a class="btn" href="${dl}${c.thumb}">⬇ Thumb</a>` : ''}
+        ${c.description ? `<button class="btn" onclick="copy(this, ${esc(JSON.stringify(c.description))})">Copiar legenda</button>` : ''}
+      </div>
+    </div></div>`;
+}
+
+function sw(btn, which) {
+  const m = btn.closest('.media');
+  m.querySelectorAll('.switch button').forEach(b => b.classList.toggle('on', b === btn));
+  m.querySelector('.v').style.display = which === 'v' ? 'block' : 'none';
+  const t = m.querySelector('.t'); if (t) t.style.display = which === 't' ? 'block' : 'none';
+  if (which === 't') m.querySelector('video').pause();
+}
+function copy(btn, text) { navigator.clipboard.writeText(text); btn.textContent = 'Copiado!'; setTimeout(() => btn.textContent = 'Copiar legenda', 1500); }
+
+async function history_() {
+  const list = await (await fetch('/api/jobs')).json();
+  if (!list.length) return;
+  $('#hist').innerHTML = list.map(j => `<a href="#${j.id}" onclick="open_('${j.id}');return false">
+    <span>${esc(j.title)}<br><span class="mut">${new Date(j.created*1000).toLocaleString('pt-BR')} · ${j.clips.length} cortes</span></span>
+    <span class="st ${j.status==='concluído'?'ok':j.status==='erro'?'err':''}">${j.status}</span></a>`).join('');
+}
+
+(async () => {
+  try {
+    const s = await (await fetch('/api/status')).json();
+    $('#iaBadge').textContent = s.ia ? 'IA ativa (Claude)' : 'IA desligada — modo automático';
+    $('#iaBadge').classList.toggle('on', s.ia);
+  } catch {}
+  history_();
+  if (location.hash.length > 1) open_(location.hash.slice(1));
+})();
+</script>
+</body>
+</html>
