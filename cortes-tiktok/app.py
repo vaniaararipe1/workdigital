@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from pipeline import config, highlights, jobs
+from pipeline import config, highlights, jobs, trending
 
 app = FastAPI(title="Cortes TikTok")
 STATIC = Path(__file__).parent / "static"
@@ -25,14 +25,11 @@ STATIC = Path(__file__).parent / "static"
 class JobIn(BaseModel):
     url: str
     num_clips: int | None = None
-    min_dur: int | None = None
-    max_dur: int | None = None
     mode: str | None = None
     transcription: str | None = None
     whisper_model: str | None = None
     language: str | None = None
     layout: str | None = None
-    subtitles: bool | None = None
     hook_overlay: bool | None = None
     download: str | None = None
 
@@ -51,6 +48,16 @@ def index():
 def status():
     return {"ia": highlights.claude_available(), "modelo": config.CLAUDE_MODEL,
             "saida": str(config.OUTPUT_DIR)}
+
+
+@app.get("/api/sugestoes")
+def sugestoes(periodo: str = "semana", termo: str = "", ia: bool = True, atualizar: bool = False):
+    if atualizar:
+        trending._cache.clear()
+    try:
+        return trending.suggest(periodo, termo, use_ai=ia)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"Não foi possível buscar sugestões agora: {str(e)[:200]}")
 
 
 @app.post("/api/jobs")

@@ -58,6 +58,25 @@
   .st{font-size:12px;padding:2px 8px;border-radius:99px;background:#222;white-space:nowrap}
   .st.ok{background:#173d29;color:var(--ok)} .st.err{background:#4a1520;color:#ff8da1}
   .err{color:#ff8da1}
+  .tags{display:flex;flex-wrap:wrap;gap:5px}
+  .tags span{font-size:12px;background:#22223a;color:var(--acc2);border-radius:99px;padding:2px 8px}
+  .topic{font-size:12px;color:var(--yel);text-transform:uppercase;letter-spacing:.4px}
+  .sfilters{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+  .sfilters select,.sfilters input{width:auto;padding:9px 12px;font-size:14px}
+  .sfilters input{flex:1;min-width:200px}
+  .sug{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}
+  .sv{background:#0f0f15;border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
+  .sv .th{position:relative;aspect-ratio:16/9;background:#000}
+  .sv .th img{width:100%;height:100%;object-fit:cover}
+  .sv .th .d{position:absolute;right:8px;bottom:8px;background:#000c;border-radius:6px;padding:1px 6px;font-size:12px}
+  .sv .th .r{position:absolute;left:8px;top:8px;background:var(--acc);border-radius:99px;padding:2px 9px;font-size:12px;font-weight:800}
+  .sv .b{padding:12px 14px;display:flex;flex-direction:column;gap:6px;flex:1}
+  .sv h4{margin:0;font-size:14px;line-height:1.35}
+  .stats{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--mut)}
+  .stats b{color:var(--txt)}
+  .angles{margin:0;padding-left:18px;font-size:12px;color:#ccc}
+  .spin{display:inline-block;width:14px;height:14px;border:2px solid var(--mut);border-top-color:transparent;border-radius:50%;animation:sp 1s linear infinite;vertical-align:middle;margin-right:6px}
+  @keyframes sp{to{transform:rotate(360deg)}}
   @media(max-width:600px){.row{flex-direction:column}button.main{padding:14px}}
 </style>
 </head>
@@ -67,6 +86,24 @@
   <span id="iaBadge" class="badge">verificando IA…</span>
 </header>
 <main>
+  <div class="tabs" style="margin:6px 0 16px">
+    <button class="tab on" data-p="gerar">✂️ Gerar cortes</button>
+    <button class="tab" data-p="sug">🔥 Sugestões em alta</button>
+  </div>
+
+  <section class="card" id="p-sug" style="display:none">
+    <h3 style="margin-top:0">Podcasts e mesacasts em alta no YouTube</h3>
+    <p class="mut" style="margin-top:-6px">Episódios longos com mais visualizações por hora (repercussão agora). Clique em <b>Gerar cortes</b> no vídeo escolhido.</p>
+    <div class="sfilters">
+      <select id="sPeriodo"><option value="hoje">Hoje</option><option value="semana" selected>Esta semana</option><option value="mes">Este mês</option></select>
+      <input id="sTermo" type="text" placeholder="Nicho opcional: ex. futebol, humor, política, nome do podcast…">
+      <button class="main" id="sBuscar" style="padding:10px 18px">Buscar</button>
+    </div>
+    <div id="sInfo" class="mut"></div>
+    <div class="sug" id="sList"></div>
+  </section>
+
+  <div id="p-gerar">
   <section class="card">
     <div class="tabs">
       <button class="tab on" data-t="url">Link do YouTube</button>
@@ -84,10 +121,8 @@
       <summary>Opções</summary>
       <div class="grid-opts">
         <label>Quantidade de cortes
-          <select id="num_clips"><option value="0">Automático</option>
+          <select id="num_clips"><option value="0">Automático (todos os bons assuntos)</option>
             <option>3</option><option>5</option><option>8</option><option>10</option><option>15</option><option>20</option><option>30</option></select></label>
-        <label>Duração mínima (s)<input id="min_dur" type="number" value="25" min="5" max="180"></label>
-        <label>Duração máxima (s)<input id="max_dur" type="number" value="75" min="10" max="600"></label>
         <label>Escolha dos trechos
           <select id="mode"><option value="auto">IA se disponível</option><option value="ia">Só IA (Claude)</option><option value="heuristica">Automática sem IA</option></select></label>
         <label>Enquadramento vertical
@@ -100,10 +135,10 @@
           <select id="download"><option value="trechos">Só os trechos (ideal p/ lives)</option><option value="completo">Vídeo completo</option></select></label>
         <label>Idioma
           <select id="language"><option value="pt">Português</option><option value="en">Inglês</option><option value="es">Espanhol</option></select></label>
-        <label class="chk"><input id="subtitles" type="checkbox" checked> Legendas animadas no vídeo</label>
         <label class="chk"><input id="hook_overlay" type="checkbox" checked> Título-gancho nos 3 primeiros segundos</label>
       </div>
     </details>
+    <p class="mut" style="margin:12px 0 0">Qualquer duração de vídeo. Cada corte é um assunto completo (do começo ao fim da conversa), com duração definida pelo próprio assunto, e sai sempre legendado.</p>
     <p id="formErr" class="err"></p>
   </section>
 
@@ -122,24 +157,31 @@
     <h3 style="margin-top:0">Histórico</h3>
     <div class="hist" id="hist"><span class="mut">Nenhum vídeo processado ainda.</span></div>
   </section>
+  </div>
 </main>
 
 <script>
 const $ = s => document.querySelector(s);
 let current = null, timer = null;
 
-document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
-  document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === b));
+document.querySelectorAll('.tab[data-p]').forEach(b => b.onclick = () => showPage(b.dataset.p));
+function showPage(pg) {
+  document.querySelectorAll('.tab[data-p]').forEach(x => x.classList.toggle('on', x.dataset.p === pg));
+  $('#p-gerar').style.display = pg === 'gerar' ? 'block' : 'none';
+  $('#p-sug').style.display = pg === 'sug' ? 'block' : 'none';
+  if (pg === 'sug' && !$('#sList').children.length) buscarSugestoes();
+}
+document.querySelectorAll('.tab[data-t]').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tab[data-t]').forEach(x => x.classList.toggle('on', x === b));
   $('#t-url').style.display = b.dataset.t === 'url' ? 'flex' : 'none';
   $('#t-file').style.display = b.dataset.t === 'file' ? 'block' : 'none';
 });
 
 function options() {
   const o = {};
-  ['num_clips','min_dur','max_dur'].forEach(k => o[k] = parseInt($('#'+k).value) || 0);
+  o.num_clips = parseInt($('#num_clips').value) || 0;
   ['mode','layout','transcription','whisper_model','download','language'].forEach(k => o[k] = $('#'+k).value);
-  ['subtitles','hook_overlay'].forEach(k => o[k] = $('#'+k).checked);
-  if (o.max_dur < o.min_dur) o.max_dur = o.min_dur + 10;
+  o.hook_overlay = $('#hook_overlay').checked;
   return o;
 }
 
@@ -220,14 +262,16 @@ function clipHTML(j, c) {
       ${c.thumb ? `<div class="t" style="display:none;height:100%"><img src="${base}${c.thumb}" alt="Thumb do corte ${c.num}"></div>` : ''}
     </div>
     <div class="info">
+      ${c.topic ? `<div class="topic">${esc(c.topic)}</div>` : ''}
       <h3>${c.num}. ${esc(c.title)}</h3>
       <div class="mut">${fmt(c.start)}–${fmt(c.end)} · ${Math.round(c.duration)}s${c.source_link ? ` · <a class="mut" href="${c.source_link}" target="_blank">ver no original</a>` : ''}</div>
       ${c.reason ? `<div class="mut">💡 ${esc(c.reason)}</div>` : ''}
-      ${c.description ? `<div class="desc">${esc(c.description)}</div>` : ''}
+      ${c.caption ? `<div class="desc">${esc(c.caption)}</div>` : ''}
+      ${(c.hashtags||[]).length ? `<div class="tags">${c.hashtags.map(h => `<span>${esc(h)}</span>`).join('')}</div>` : ''}
       <div class="btns">
         <a class="btn p" href="${dl}${c.video}">⬇ MP4</a>
         ${c.thumb ? `<a class="btn" href="${dl}${c.thumb}">⬇ Thumb</a>` : ''}
-        ${c.description ? `<button class="btn" onclick="copy(this, ${esc(JSON.stringify(c.description))})">Copiar legenda</button>` : ''}
+        ${c.description ? `<button class="btn" onclick="copy(this, ${esc(JSON.stringify(c.description))})">Copiar legenda + hashtags</button>` : ''}
       </div>
     </div></div>`;
 }
@@ -239,7 +283,34 @@ function sw(btn, which) {
   const t = m.querySelector('.t'); if (t) t.style.display = which === 't' ? 'block' : 'none';
   if (which === 't') m.querySelector('video').pause();
 }
-function copy(btn, text) { navigator.clipboard.writeText(text); btn.textContent = 'Copiado!'; setTimeout(() => btn.textContent = 'Copiar legenda', 1500); }
+function copy(btn, text) { navigator.clipboard.writeText(text); const old = btn.textContent; btn.textContent = 'Copiado!'; setTimeout(() => btn.textContent = old, 1500); }
+
+$('#sBuscar').onclick = () => buscarSugestoes(true);
+$('#sTermo').onkeydown = e => { if (e.key === 'Enter') buscarSugestoes(true); };
+async function buscarSugestoes(atualizar) {
+  $('#sBuscar').disabled = true;
+  $('#sList').innerHTML = '';
+  $('#sInfo').innerHTML = '<span class="spin"></span>Buscando vídeos em alta… (pode levar até 1–2 min)';
+  try {
+    const q = new URLSearchParams({periodo: $('#sPeriodo').value, termo: $('#sTermo').value, atualizar: !!atualizar});
+    const r = await fetch('/api/sugestoes?' + q);
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.detail || 'Erro');
+    $('#sInfo').textContent = `${j.items.length} vídeos · fonte: ${j.source} · ranking: ${j.analysis} · atualizado ${j.updated}`;
+    $('#sList').innerHTML = j.items.map((v, i) => `<div class="sv">
+      <div class="th"><img src="${v.thumbnail}" alt="" loading="lazy"><span class="r">#${i+1}</span><span class="d">${fmt(v.duration)}</span></div>
+      <div class="b">
+        <h4>${esc(v.title)}</h4>
+        <div class="mut">${esc(v.channel)} · ${esc(v.age_txt)}</div>
+        <div class="stats"><span>👁 <b>${v.views_txt}</b></span><span>🚀 <b>${v.velocity_txt}</b></span>${v.comments != null ? `<span>💬 <b>${v.comments}</b></span>` : ''}${v.cut_score != null ? `<span>✂️ potencial <b>${v.cut_score}</b></span>` : ''}</div>
+        ${v.reason ? `<div class="mut">💡 ${esc(v.reason)}</div>` : ''}
+        ${(v.angles||[]).length ? `<ul class="angles">${v.angles.map(a => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}
+        <div class="btns"><button class="btn p" onclick="gerarDe('${v.url}')">✂️ Gerar cortes</button><a class="btn" href="${v.url}" target="_blank">Ver no YouTube</a></div>
+      </div></div>`).join('') || '<span class="mut">Nada encontrado. Tente outro período ou nicho.</span>';
+  } catch (e) { $('#sInfo').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+  $('#sBuscar').disabled = false;
+}
+function gerarDe(url) { showPage('gerar'); $('#url').value = url; $('#go').click(); }
 
 async function history_() {
   const list = await (await fetch('/api/jobs')).json();

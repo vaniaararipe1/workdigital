@@ -1,41 +1,51 @@
-"""Escolha dos melhores trechos para cortes.
+"""Escolha dos cortes por ASSUNTO COMPLETO.
 
-Dois modos:
-- IA (Claude): lê a transcrição em blocos e escolhe os momentos com maior
-  potencial viral, já com título, texto da thumb e legenda do post.
-- Heurística (sem IA): combina "mais repetidos" do YouTube, picos de volume,
-  ritmo de fala e palavras-gancho.
+Um corte nunca é uma janela de tempo fixa nem um trecho aleatório: ele começa
+onde um assunto/pergunta começa e termina quando esse assunto se encerra.
+A duração de cada corte é definida pelo próprio assunto.
+
+- IA (Claude): lê a transcrição em blocos com sobreposição, mapeia os assuntos e
+  escolhe os melhores, já com título, texto da thumb, legenda do post e hashtags.
+- Sem IA: segmenta a transcrição por mudança de vocabulário + pausas (TextTiling)
+  e pontua cada assunto por energia, ritmo, ganchos e "mais repetidos" do YouTube.
 """
 from __future__ import annotations
 
 import json
 import re
+import unicodedata
+from collections import Counter
 
 import numpy as np
 
 from . import config
 from .media import fmt_time
 
+MIN_CLIP = 20.0     # segundos: menos que isso raramente fecha uma ideia
+MAX_CLIP = 600.0    # 10 min: limite de upload de vídeo do TikTok
+IDEAL = (40.0, 180.0)
+
 # ------------------------------------------------------------------ util ---
 
-def snap_to_sentences(start, end, sents, min_dur, max_dur):
-    """Ajusta início/fim para começar e terminar em frases completas."""
+def snap_topic(start, end, sents):
+    """Ajusta para começar no início de uma frase e terminar no fim de uma frase,
+    preferindo começar um pouco antes e terminar um pouco depois (nunca cortar a ideia)."""
     if not sents:
-        return start, end
-    starts = [s["start"] for s in sents]
-    ends = [s["end"] for s in sents]
-    # início: frase que começa mais perto (preferindo não cortar no meio)
-    cand = [s for s in starts if abs(s - start) <= 4] or [min(starts, key=lambda s: abs(s - start))]
-    new_start = min(cand, key=lambda s: abs(s - start))
-    cand_e = [e for e in ends if e > new_start + min_dur * 0.8 and abs(e - end) <= 5]
-    new_end = min(cand_e, key=lambda e: abs(e - end)) if cand_e else end
-    new_end = min(new_end, new_start + max_dur)
-    if new_end - new_start < min_dur * 0.6:
-        new_end = new_start + min_dur
-    return max(0.0, new_start - 0.15), new_end + 0.35
+        return max(0.0, start), end
+    before = [s["start"] for s in sents if start - 8 <= s["start"] <= start + 1.5]
+    new_start = max(before) if before else min((s["start"] for s in sents), key=lambda t: abs(t - start))
+    after = [s["end"] for s in sents if end - 1.5 <= s["end"] <= end + 10]
+    new_end = min(after) if after else min((s["end"] for s in sents), key=lambda t: abs(t - end))
+    if new_end - new_start < MIN_CLIP:
+        longer = [s["end"] for s in sents if s["end"] >= new_start + MIN_CLIP]
+        new_end = min(longer) if longer else new_start + MIN_CLIP
+    if new_end - new_start > MAX_CLIP:
+        inside = [s["end"] for s in sents if new_start + 60 <= s["end"] <= new_start + MAX_CLIP]
+        new_end = max(inside) if inside else new_start + MAX_CLIP
+    return max(0.0, new_start - 0.2), new_end + 0.4
 
 
-def dedupe(clips, max_overlap=0.25):
+def dedupe(clips, max_overlap=0.3):
     chosen = []
     for c in sorted(clips, key=lambda c: -c["score"]):
         ok = True
@@ -49,44 +59,70 @@ def dedupe(clips, max_overlap=0.25):
     return chosen
 
 
-def auto_num_clips(duration):
-    if duration <= 10 * 60:
-        return 3
-    if duration <= 30 * 60:
-        return 5
-    if duration <= 60 * 60:
-        return 8
-    if duration <= 3 * 3600:
-        return 12
-    return min(25, 12 + int((duration - 3 * 3600) / 1800) * 2)
+def finalize(clips, num_clips, duration):
+    """Quantidade automática: todos os bons assuntos (nota >= 60), no mínimo 3."""
+    clips = dedupe(clips)
+    if num_clips:
+        return clips[:num_clips]
+    cap = max(5, int(duration / 60 / 4) + 5)  # ~1 corte a cada 4 min no máximo
+    good = [c for c in clips if c["score"] >= 60]
+    return (good if len(good) >= 3 else clips[:3])[:cap]
+
+
+def strip_accents(s):
+    return "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn")
+
+
+def hashtag(word):
+    w = re.sub(r"[^\w]", "", strip_accents(word).lower())
+    return f"#{w}" if len(w) > 1 else ""
+
+
+def clean_hashtags(tags, limit=8):
+    out, seen = [], set()
+    for t in tags:
+        t = hashtag(t.lstrip("#"))
+        if t and t not in seen:
+            seen.add(t)
+            out.append(t)
+    return out[:limit]
 
 
 # ------------------------------------------------------------- IA mode ---
 
-SYSTEM_PROMPT = """Você é um editor de vídeos especialista em TikTok, Reels e Shorts no Brasil.
-Sua tarefa: ler a transcrição de um trecho de vídeo/live do YouTube e escolher os momentos
-que viram CORTES com maior potencial de retenção e compartilhamento.
+SYSTEM_PROMPT = """Você é um editor sênior de cortes de podcasts, mesacasts e lives para TikTok no Brasil.
+Você recebe a transcrição (com tempos) de um bloco de um episódio e devolve os CORTES.
 
-Um bom corte:
-- se entende sozinho, sem contexto do resto do vídeo;
-- prende nos 2 primeiros segundos (frase forte, pergunta, polêmica, revelação, emoção, humor);
-- tem começo, meio e fim (uma ideia completa, uma história, uma resposta, uma piada com desfecho);
-- termina num ponto de fechamento (conclusão, punchline, frase de impacto), nunca no meio de uma ideia.
+COMO ESCOLHER UM CORTE (regras obrigatórias):
+1. Primeiro mapeie os ASSUNTOS do bloco: onde cada tema/pergunta/história começa e onde termina.
+2. Cada corte é UM assunto completo, do início ao fim:
+   - começa exatamente onde o assunto começa (a pergunta de quem puxou o tema, a frase que abre a história);
+   - termina só quando o assunto se encerra (resposta concluída, desfecho da história, punchline e
+     risada, conclusão, ou quando a conversa muda de tema);
+   - o diálogo tem que estar inteiro: nunca corte no meio de uma frase, de uma resposta ou de um raciocínio.
+3. A duração é definida pelo assunto, não por um tempo fixo. Em geral fica entre 40 s e 3 min; pode ser
+   menor se a ideia for curta e completa, ou maior (até 10 min) se o assunto precisar. Se um tema for muito
+   longo, escolha dentro dele uma unidade completa (uma pergunta + a resposta inteira, uma história inteira).
+4. O corte precisa se entender sozinho, sem o resto do episódio.
+5. Prefira assuntos com potencial de repercussão: opinião forte, polêmica, revelação, bastidor, história
+   pessoal, humor, conselho prático, discordância entre participantes, fala que gera comentário.
+6. Ignore: abertura, "fala galera", patrocínio/publi, pedidos de like/inscrição, leitura do chat ou de
+   doações, problemas técnicos, conversa sem conclusão.
 
-Evite: cumprimentos, "fala galera", pedidos de like/inscrição, leitura de nomes do chat,
-problemas técnicos, silêncio, propaganda, trechos que dependem do que veio antes.
-
-Para cada corte escreva em português do Brasil:
-- title: título curto e chamativo (até 60 caracteres), estilo TikTok;
-- thumb_text: texto GRANDE para a capa, 2 a 5 palavras de impacto (sem emojis), que gere curiosidade;
+PARA CADA CORTE escreva em português do Brasil:
+- topic: o assunto em poucas palavras;
+- title: título chamativo (até 60 caracteres), estilo TikTok, fiel ao conteúdo (sem mentir);
+- thumb_text: texto GRANDE da capa, 2 a 5 palavras de impacto, sem emojis, que gere curiosidade;
 - thumb_highlight: UMA palavra do thumb_text para destacar em cor;
-- hook: a primeira frase do corte que funciona como gancho (copie da transcrição);
-- description: legenda do post (1 a 2 frases) com 3 a 5 hashtags relevantes no fim;
-- reason: por que esse trecho tende a performar bem (1 frase);
-- score: nota de 0 a 100 de potencial viral, seja exigente e honesto.
+- hook: a primeira frase do corte (copiada da transcrição);
+- caption: legenda do post (1 a 3 frases curtas, pode ter 1 ou 2 emojis, termine com uma pergunta
+  que provoque comentários), SEM hashtags;
+- hashtags: de 5 a 8 hashtags para esse corte específico: o nome do podcast/canal e dos convidados (se
+  souber), o tema do corte, o nicho, e 1 ou 2 amplas (#podcast, #cortes, #fyp); sem acentos ou espaços;
+- reason: por que esse corte deve performar bem (1 frase);
+- score: nota de 0 a 100 de potencial viral. Seja exigente: 80+ só para trechos realmente fortes.
 
-Use os tempos [mm:ss] / [h:mm:ss] da transcrição. Os tempos devem estar em SEGUNDOS
-absolutos (números) do vídeo original. Respeite a duração pedida."""
+Os tempos start e end são em SEGUNDOS ABSOLUTOS do vídeo (use os números entre parênteses)."""
 
 CLIP_SCHEMA = {
     "type": "object",
@@ -98,16 +134,18 @@ CLIP_SCHEMA = {
                 "properties": {
                     "start": {"type": "number"},
                     "end": {"type": "number"},
+                    "topic": {"type": "string"},
                     "title": {"type": "string"},
                     "thumb_text": {"type": "string"},
                     "thumb_highlight": {"type": "string"},
                     "hook": {"type": "string"},
-                    "description": {"type": "string"},
+                    "caption": {"type": "string"},
+                    "hashtags": {"type": "array", "items": {"type": "string"}},
                     "reason": {"type": "string"},
                     "score": {"type": "integer"},
                 },
-                "required": ["start", "end", "title", "thumb_text", "thumb_highlight",
-                             "hook", "description", "reason", "score"],
+                "required": ["start", "end", "topic", "title", "thumb_text", "thumb_highlight",
+                             "hook", "caption", "hashtags", "reason", "score"],
                 "additionalProperties": False,
             },
         }
@@ -133,68 +171,81 @@ def claude_available() -> bool:
     return any(p and p.exists() and any(p.iterdir()) for p in (cfg, appdata))
 
 
-def _block_text(sents):
-    return "\n".join(f"[{fmt_time(s['start'])}] ({s['start']:.1f}s) {s['text']}" for s in sents)
-
-
-def ai_highlights(sents, duration, num_clips, min_dur, max_dur, video_title, log, progress_cb):
+def claude_json(system, user, schema, max_tokens=32000):
+    """Uma chamada ao Claude com saída JSON validada. Retorna dict ou None (recusa)."""
     import anthropic
 
     client = anthropic.Anthropic()
-    block_len = 30 * 60  # blocos de 30 min (com 1 min de sobreposição)
+    with client.beta.messages.stream(
+        model=config.CLAUDE_MODEL,
+        max_tokens=max_tokens,
+        betas=["server-side-fallback-2026-07-01"],
+        fallbacks="default",   # se um modelo recusar, o servidor tenta outro automaticamente
+        system=system,
+        output_config={"effort": "medium", "format": {"type": "json_schema", "schema": schema}},
+        messages=[{"role": "user", "content": user}],
+    ) as stream:
+        resp = stream.get_final_message()
+    if resp.stop_reason in ("refusal", "max_tokens"):
+        return None
+    text = next((c.text for c in resp.content if c.type == "text"), "")
+    return json.loads(text)
+
+
+def _block_text(sents):
+    return "\n".join(f"[{fmt_time(s['start'])}] ({s['start']:.1f}) {s['text']}" for s in sents)
+
+
+def ai_highlights(sents, duration, num_clips, context, log, progress_cb):
+    import anthropic
+
+    # blocos de 40 min começando a cada 30 min: 10 min de sobreposição garantem que um
+    # assunto que atravessa a divisa apareça inteiro em algum bloco
+    block_len, step = 40 * 60, 30 * 60
     blocks, t = [], 0.0
-    while t < max(duration, 1):
-        b = [s for s in sents if t - 60 <= s["start"] < t + block_len]
+    while True:
+        b = [s for s in sents if t <= s["start"] < t + block_len]
         if b:
-            blocks.append(b)
-        t += block_len
-    per_block = max(2, min(8, int(np.ceil(num_clips * 1.8 / max(1, len(blocks))))))
+            blocks.append((t, min(t + block_len, duration), b))
+        if t + block_len >= duration:
+            break
+        t += step
 
     all_clips = []
-    for i, b in enumerate(blocks):
-        progress_cb(i / len(blocks), f"IA analisando bloco {i+1} de {len(blocks)} "
-                                     f"({fmt_time(b[0]['start'])}–{fmt_time(b[-1]['end'])})")
+    for i, (b0, b1, b) in enumerate(blocks):
+        progress_cb(i / len(blocks), f"IA mapeando os assuntos: bloco {i+1} de {len(blocks)} "
+                                     f"({fmt_time(b0)}–{fmt_time(b1)})")
+        last = i == len(blocks) - 1
         user = (
-            f"Título do vídeo: {video_title}\n"
-            f"Duração total: {fmt_time(duration)}\n"
-            f"Escolha até {per_block} cortes neste bloco, cada um com {min_dur} a {max_dur} segundos.\n"
-            f"Se o bloco não tiver nada bom, retorne menos (ou nenhum).\n\n"
-            f"TRANSCRIÇÃO (tempo, segundos absolutos, fala):\n{_block_text(b)}"
+            f"{context}\n\n"
+            f"Este bloco vai de {fmt_time(b0)} a {fmt_time(b1)} (duração total do vídeo: {fmt_time(duration)}).\n"
+            + ("" if last else
+               "Se um assunto ainda não terminou no fim do bloco, NÃO o inclua: ele será analisado "
+               "inteiro no próximo bloco.\n")
+            + "Devolva todos os assuntos deste bloco que dão bons cortes (no máximo 12), do melhor para o pior. "
+              "Se nada for bom, devolva a lista vazia.\n\n"
+            f"TRANSCRIÇÃO — [tempo] (segundos absolutos) fala:\n{_block_text(b)}"
         )
         try:
-            resp = client.beta.messages.create(
-                model=config.CLAUDE_MODEL,
-                max_tokens=16000,
-                betas=["server-side-fallback-2026-07-01"],
-                fallbacks="default",
-                system=SYSTEM_PROMPT,
-                output_config={"effort": "medium",
-                               "format": {"type": "json_schema", "schema": CLIP_SCHEMA}},
-                messages=[{"role": "user", "content": user}],
-            )
+            data = claude_json(SYSTEM_PROMPT, user, CLIP_SCHEMA)
         except anthropic.AuthenticationError:
             raise
-        except anthropic.APIError as e:
-            log(f"Bloco {i+1}: erro na API do Claude ({e.__class__.__name__}), pulando.")
+        except (anthropic.APIError, json.JSONDecodeError) as e:
+            log(f"Bloco {i+1}: falha na IA ({e.__class__.__name__}), pulando.")
             continue
-        if resp.stop_reason == "refusal":
-            log(f"Bloco {i+1}: a IA recusou analisar este trecho, pulando.")
-            continue
-        text = next((c.text for c in resp.content if c.type == "text"), "")
-        try:
-            data = json.loads(text)
-        except json.JSONDecodeError:
-            log(f"Bloco {i+1}: resposta inválida da IA, pulando.")
+        if data is None:
+            log(f"Bloco {i+1}: a IA não analisou este trecho, pulando.")
             continue
         for c in data.get("clips", []):
             s, e = float(c["start"]), float(c["end"])
             if e <= s or s < 0 or s > duration:
                 continue
-            s, e = snap_to_sentences(s, min(e, duration), sents, min_dur, max_dur)
-            c.update(start=s, end=min(e, duration), score=int(max(0, min(100, c["score"]))))
+            s, e = snap_topic(s, min(e, duration), sents)
+            c.update(start=s, end=min(e, duration), score=int(max(0, min(100, c["score"]))),
+                     hashtags=clean_hashtags(c.get("hashtags", [])))
             all_clips.append(c)
     progress_cb(1, "IA terminou a análise")
-    return dedupe(all_clips)[:num_clips]
+    return finalize(all_clips, num_clips, duration)
 
 
 # ------------------------------------------------------ heuristic mode ---
@@ -202,15 +253,21 @@ def ai_highlights(sents, duration, num_clips, min_dur, max_dur, video_title, log
 HOOK_WORDS = [
     "segredo", "ninguém", "nunca", "verdade", "inacreditável", "absurdo", "polêmica",
     "erro", "errado", "cuidado", "atenção", "importante", "dinheiro", "milhão", "milhões",
-    "grátis", "como", "porque", "por que", "olha só", "presta atenção", "vou te contar",
-    "sabe o que", "a real", "simplesmente", "chocado", "chocante", "medo", "louco",
-    "melhor", "pior", "maior", "primeira vez", "aconteceu", "descobri", "mentira",
-    "kkkk", "hahaha", "risos", "caramba", "meu deus", "nossa", "sério",
+    "como", "porque", "por que", "olha só", "presta atenção", "vou te contar", "história",
+    "sabe o que", "a real", "simplesmente", "chocado", "medo", "louco", "briga", "discordo",
+    "melhor", "pior", "maior", "primeira vez", "aconteceu", "descobri", "mentira", "polêmico",
+    "kkkk", "hahaha", "risos", "caramba", "meu deus", "nossa", "sério", "pergunta",
 ]
 
 STOP = set("""a o e é de do da dos das que em um uma para pra pro com não no na nos nas se
 por mais mas como eu você vc ele ela isso esse essa este esta aí lá então tipo né assim
-já também foi ser ter tá tô vai vou ao aos às sobre quando muito bem aqui ali só the and""".split())
+já também foi ser ter tá tô vai vou ao aos às sobre quando muito bem aqui ali só the and
+cara mano gente coisa coisas sim aqui agora depois porque pq era tem tinha fazer faz falar
+falou disse acho achar sei saber quer quero estar está estou ainda nada tudo todo toda
+meu minha seu sua nosso nossa dele dela eles elas isso aquilo aquele aquela uns umas pode
+vamos vai vão fica ficou dizer diz entendeu sabe olha ver vou ia iam pelo pela onde qual
+vocês voces quantas quantos muitos muitas outro outra outros outras mesmo mesma todos todas
+qualquer alguma algum alguns então ainda sempre nunca dessa desse nessa nesse estava estavam""".split())
 
 
 def _z(x):
@@ -219,81 +276,138 @@ def _z(x):
     return (x - x.mean()) / sd if sd > 1e-6 else np.zeros_like(x)
 
 
-def heuristic_highlights(words, sents, loud, heatmap, duration, num_clips, min_dur, max_dur,
+def _tokens(text):
+    return [strip_accents(t)[:7] for t in re.findall(r"[\wÀ-ÿ]+", text.lower())
+            if t not in STOP and len(t) > 3]
+
+
+def segment_topics(sents, duration):
+    """TextTiling simplificado: fronteiras de assunto onde o vocabulário muda e há pausa."""
+    if len(sents) < 6:
+        return [(sents[0]["start"], sents[-1]["end"])] if sents else []
+    win = 20.0
+    n = int(duration // win) + 1
+    bags = [Counter() for _ in range(n)]
+    for s in sents:
+        bags[min(n - 1, int(s["start"] // win))].update(_tokens(s["text"]))
+
+    def cos(a, b):
+        common = set(a) & set(b)
+        num = sum(a[k] * b[k] for k in common)
+        den = (sum(v * v for v in a.values()) ** 0.5) * (sum(v * v for v in b.values()) ** 0.5)
+        return num / den if den else 0.0
+
+    k = 3
+    sim = np.zeros(n, dtype=np.float32)
+    for i in range(1, n):
+        left = sum(bags[max(0, i - k):i], Counter())
+        right = sum(bags[i:i + k], Counter())
+        sim[i] = cos(left, right)
+    depth = np.zeros(n, dtype=np.float32)
+    for i in range(1, n - 1):
+        lp = sim[max(1, i - 4):i + 1].max()
+        rp = sim[i:min(n, i + 5)].max()
+        depth[i] = (lp - sim[i]) + (rp - sim[i])
+    thr = depth[depth > 0].mean() if (depth > 0).any() else 1
+    cand = [i * win for i in range(1, n - 1)
+            if depth[i] >= thr and depth[i] >= depth[i - 1] and depth[i] >= depth[i + 1]]
+
+    # leva cada fronteira para a maior pausa entre frases próxima (±12 s)
+    gaps = [(sents[j + 1]["start"] - sents[j]["end"], sents[j + 1]["start"]) for j in range(len(sents) - 1)]
+    bounds = []
+    for c in cand:
+        near = [g for g in gaps if abs(g[1] - c) <= 12]
+        bounds.append(max(near)[1] if near else c)
+    bounds = sorted(set([sents[0]["start"]] + bounds + [sents[-1]["end"]]))
+
+    segs = [(bounds[i], bounds[i + 1]) for i in range(len(bounds) - 1)]
+    # junta assuntos curtos demais com o vizinho
+    merged = []
+    for s in segs:
+        if merged and (s[1] - s[0] < 35 or merged[-1][1] - merged[-1][0] < 35):
+            merged[-1] = (merged[-1][0], s[1])
+        else:
+            merged.append(s)
+    # divide assuntos longos demais na maior pausa interna
+    out = []
+    stack = list(merged)
+    while stack:
+        a, b = stack.pop(0)
+        if b - a <= IDEAL[1] * 1.5:
+            out.append((a, b))
+            continue
+        inner = [g for g in gaps if a + 45 < g[1] < b - 45]
+        if not inner:
+            out.append((a, b))
+            continue
+        mid = (a + b) / 2
+        cut = max(inner, key=lambda g: g[0] - abs(g[1] - mid) / 120)[1]
+        stack[:0] = [(a, cut), (cut, b)]
+    return out
+
+
+def heuristic_highlights(words, sents, loud, heatmap, duration, num_clips, context_tags,
                          video_title, progress_cb):
     n = int(duration) + 1
     loud_s = np.full(n, loud.mean() if len(loud) else -40.0, dtype=np.float32)
     loud_s[: min(n, len(loud))] = loud[:n]
-    # ignora silêncios extremos ao normalizar
     loud_z = _z(np.clip(loud_s, -60, 0))
-
-    density = np.zeros(n, dtype=np.float32)
-    hook = np.zeros(n, dtype=np.float32)
-    for w in words:
-        t = int(w["start"])
-        if 0 <= t < n:
-            density[t] += 1
-            lw = w["text"].lower()
-            if "?" in lw or "!" in lw:
-                hook[t] += 0.7
-    text_by_sec = {}
-    for s in sents:
-        low = s["text"].lower()
-        hits = sum(1 for k in HOOK_WORDS if k in low)
-        t = int(s["start"])
-        if 0 <= t < n:
-            hook[t] += hits
-            text_by_sec[t] = s["text"]
-
     heat = np.zeros(n, dtype=np.float32)
     for h in heatmap or []:
         a, b = int(h.get("start_time", 0)), int(h.get("end_time", 0))
         heat[max(0, a): min(n, b + 1)] = float(h.get("value", 0))
+    heat_z = _z(heat) if heat.any() else heat
 
-    target = int((min_dur + max_dur) / 2)
-    win = max(10, target)
-    k = np.ones(win, dtype=np.float32) / win
-    conv = lambda x: np.convolve(x, k, mode="valid") if len(x) >= win else np.array([x.mean()])
-    score = (
-        1.0 * _z(conv(loud_z))
-        + 0.8 * _z(conv(density))
-        + 0.9 * _z(conv(hook))
-        + (1.6 * _z(conv(heat)) if heat.any() else 0)
-    )
-    # gancho forte nos 5 primeiros segundos vale mais
-    early = np.convolve(hook, np.ones(5), mode="full")[: len(score)] if len(score) else score
-    score = score + 0.5 * _z(early[: len(score)])
-    # penaliza trechos sem fala
-    speech = conv((density > 0).astype(np.float32))
-    score = score - 2.0 * (speech < 0.5)
+    progress_cb(0.2, "Separando os assuntos da conversa")
+    topics = segment_topics(sents, duration) if sents else []
+    if not topics:  # sem transcrição: janelas de 60 s pelo volume
+        topics = [(t, min(duration, t + 60)) for t in range(0, max(1, int(duration) - 30), 30)]
 
-    progress_cb(0.5, "Pontuando trechos")
-    order = np.argsort(-score)
-    cands = []
-    for idx in order[: num_clips * 40]:
-        s, e = float(idx), float(idx + win)
-        s, e = snap_to_sentences(s, min(e, duration), sents, min_dur, max_dur)
-        cands.append({"start": s, "end": min(e, duration), "raw": float(score[idx])})
-    clips = dedupe([dict(c, score=c["raw"]) for c in cands])[:num_clips]
+    progress_cb(0.6, f"Pontuando {len(topics)} assuntos")
+    clips = []
+    for a, b in topics:
+        ia, ib = int(a), max(int(a) + 1, int(b))
+        ts = [s for s in sents if s["start"] >= a - 0.5 and s["end"] <= b + 0.5]
+        text = " ".join(s["text"] for s in ts)
+        low = text.lower()
+        dur = b - a
+        n_words = len(text.split())
+        hooks = sum(low.count(k) for k in HOOK_WORDS)
+        first = " ".join(s["text"] for s in ts[:2]).lower()
+        score = (
+            1.0 * float(loud_z[ia:ib].mean())
+            + 0.6 * min(3.0, n_words / max(dur, 1) / 2.5)          # ritmo de fala
+            + 0.8 * min(3.0, hooks / max(dur / 60, 0.5) / 2)         # ganchos por minuto
+            + 0.6 * (("?" in first) or any(k in first for k in HOOK_WORDS))
+            + (1.5 * float(heat_z[ia:ib].mean()) if heat.any() else 0)
+            - (0.0 if IDEAL[0] <= dur <= IDEAL[1] else 0.6)
+            - (2.0 if n_words < dur * 0.8 else 0)                   # pouca fala
+        )
+        clips.append({"start": a, "end": b, "raw": score, "sents": ts, "text": text})
 
-    # nota 0-100 relativa e textos
+    clips = [c for c in clips if c["end"] - c["start"] >= MIN_CLIP]
+    clips.sort(key=lambda c: -c["raw"])
     if clips:
         raw = np.array([c["raw"] for c in clips])
         lo, hi = raw.min(), raw.max()
     for c in clips:
-        c["score"] = int(55 + 40 * ((c["raw"] - lo) / (hi - lo) if hi > lo else 1))
-        clip_sents = [s for s in sents if s["start"] >= c["start"] - 0.5 and s["end"] <= c["end"] + 0.5]
-        text = " ".join(s["text"] for s in clip_sents)
-        first = clip_sents[0]["text"] if clip_sents else ""
+        c["score"] = int(40 + 55 * ((c["raw"] - lo) / (hi - lo) if hi > lo else 1))
+        c["start"], c["end"] = snap_topic(c["start"], c["end"], sents)
+        first = c["sents"][0]["text"] if c["sents"] else ""
+        kw = [w for w, _ in Counter(t for t in re.findall(r"[\wÀ-ÿ]+", c["text"].lower())
+                                    if t not in STOP and len(t) > 4).most_common(3)]
+        c["topic"] = ", ".join(kw)
         c["hook"] = first
         c["title"] = _short(first, 60) or video_title[:60]
-        c["thumb_text"], c["thumb_highlight"] = _thumb_text(clip_sents, text or first)
-        c["description"] = f"{_short(first, 110)} #cortes #fyp #viral"
-        c["reason"] = "Pico de energia, ritmo de fala e palavras de impacto" + (
+        c["thumb_text"], c["thumb_highlight"] = _thumb_text(c["sents"], first)
+        c["caption"] = f"{_short(first, 120)} 👀 Você concorda? Comenta aí!"
+        c["hashtags"] = clean_hashtags(context_tags + kw + ["podcast", "cortes", "cortespodcast", "fyp"])
+        c["reason"] = "Assunto completo com energia, ritmo de fala e ganchos" + (
             " + trecho mais repetido no YouTube" if heat.any() else "")
-        del c["raw"]
-    progress_cb(1, "Trechos escolhidos")
-    return clips
+        for k in ("raw", "sents", "text"):
+            c.pop(k)
+    progress_cb(1, "Assuntos escolhidos")
+    return finalize(clips, num_clips, duration)
 
 
 def _short(t, n):
@@ -309,7 +423,6 @@ def _thumb_text(clip_sents, fallback):
 
     best = max(clip_sents, key=strength)["text"] if clip_sents else fallback
     toks = re.findall(r"[\wÀ-ÿ]+[?!]?", best)
-    # remove muletas do começo ("então", "tipo", "né"...)
     while toks and toks[0].lower().strip("?!") in STOP and len(toks) > 3:
         toks.pop(0)
     words = toks[:5] or ["ASSISTA", "ATÉ", "O", "FIM"]

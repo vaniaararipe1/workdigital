@@ -1,15 +1,17 @@
 # ✂️ Cortes TikTok
 
-Você cola o link de um vídeo ou de uma live do YouTube (de 15 minutos a 7 horas ou mais) e o sistema:
+Feito para cortes de **podcasts, mesacasts, videocasts e lives**.
 
-1. **lê o vídeo**: pega a legenda do YouTube ou transcreve o áudio com o Whisper;
-2. **escolhe os melhores trechos**: com IA (Claude) ou com uma análise automática que não usa IA;
-3. **corta em formato vertical 9:16 (1080×1920)**: segue o rosto de quem fala ou usa o vídeo inteiro com fundo desfocado;
-4. **coloca legendas animadas**: a palavra que está sendo falada fica em amarelo, como nos cortes virais;
-5. **mostra um título-gancho** nos 3 primeiros segundos;
-6. **gera a thumb (capa)** de cada corte: escolhe o quadro mais nítido, de preferência com o rosto, e coloca um texto grande com uma palavra em destaque;
-7. **escreve a legenda do post** com hashtags (no modo IA);
-8. deixa tudo para **baixar em MP4** (H.264 + AAC, 30 fps, áudio com volume ajustado, pronto para o TikTok), um corte por vez ou todos num ZIP.
+1. **🔥 Sugere vídeos em alta**: a aba "Sugestões em alta" lista episódios longos com mais visualizações por hora (o que está repercutindo agora). Você filtra por hoje, semana ou mês e por nicho, e com um clique manda gerar os cortes.
+2. **Aceita vídeo de qualquer duração**: 10 minutos, 1 hora, 7 horas ou mais. Não há limite, porque o vídeo é lido em partes.
+3. **Lê o vídeo inteiro**: usa a legenda do YouTube ou transcreve o áudio com o Whisper.
+4. **Corta por assunto completo, não por tempo fixo**: o sistema mapeia os assuntos da conversa e cada corte começa onde o tema/pergunta começa e termina quando o assunto se encerra (resposta completa, desfecho da história, punchline). A duração de cada corte é definida pelo próprio assunto, normalmente entre 40 s e 3 min, podendo chegar a 10 min (o limite do TikTok).
+5. **Todo corte sai legendado**: legenda animada com a palavra falada em amarelo. Se faltar transcrição em algum trecho, o sistema transcreve aquele trecho na hora.
+6. **Gera o vídeo vertical 9:16 (1080×1920)**: o enquadramento segue o rosto de quem está em cena e muda junto a cada troca de câmera do podcast. Em planos abertos com várias pessoas, usa o vídeo inteiro com fundo desfocado.
+7. **Mostra um título-gancho** nos 3 primeiros segundos.
+8. **Gera a thumb (capa)** de cada corte com texto grande e uma palavra em destaque.
+9. **Escreve a legenda do post e as hashtags de cada corte**: nome do podcast/convidado, tema do corte, nicho e tags amplas. O botão "Copiar legenda + hashtags" já copia tudo pronto para colar no TikTok.
+10. Deixa tudo para **baixar em MP4** (H.264 + AAC, 30 fps, volume ajustado), um corte por vez ou todos num ZIP com um `.txt` de legendas e hashtags.
 
 Tudo roda **no seu computador**. Nada é enviado para servidores, a não ser o texto da transcrição, que vai para o Claude quando o modo IA está ligado.
 
@@ -56,9 +58,22 @@ Quando a IA está ativa, o selo no topo da página mostra **"IA ativa (Claude)"*
 O modelo usado é o `claude-opus-5-5`. Para trocar, defina a variável `CLAUDE_MODEL`.
 Se o Claude recusar algum trecho, o sistema tenta de novo automaticamente com outro modelo. Isso é o "fallback" do servidor. Se mesmo assim falhar, ele usa o modo automático.
 
+Com a IA ligada, a aba de sugestões também ganha uma nota de **potencial de cortes** e ideias de cortes prováveis para cada vídeo.
+
 **Custo aproximado:** uma live de 1 hora gera em torno de 15 a 20 mil tokens de transcrição, o que dá alguns centavos de dólar por vídeo.
 
 ---
+
+## Sugestões em alta
+
+Na aba **🔥 Sugestões em alta**:
+- escolha o período: **Hoje**, **Esta semana** ou **Este mês**;
+- se quiser, digite um nicho ou um nome (ex.: `futebol`, `humor`, `política`, `podpah, flow podcast`);
+- clique em **Buscar**. O ranking usa **visualizações por hora desde a publicação**, que mostra o que está crescendo agora, e não só o total de views. Só entram vídeos com mais de 20 min, em português, que não sejam de canais de cortes.
+
+A busca usa a mesma região da sua internet (no Brasil, resultados do Brasil). Para resultados mais precisos, com data exata, comentários e região fixada no Brasil, crie uma chave gratuita da **YouTube Data API v3** no Google Cloud Console e defina `YOUTUBE_API_KEY`, do mesmo jeito que a chave do Claude.
+
+Os termos buscados por padrão ficam em `pipeline/trending.py` (`DEFAULT_QUERIES`). Você também pode trocá-los pela variável `TRENDING_QUERIES="termo1;termo2;termo3"`.
 
 ## Como usar
 
@@ -77,9 +92,8 @@ Os arquivos ficam salvos na pasta `saida/`, uma subpasta por vídeo.
 ### Opções
 | Opção | O que faz |
 |---|---|
-| Quantidade de cortes | "Automático" ajusta pela duração: 3 cortes para até 10 min, 8 para 1 h, 12 para 3 h e até 25 para lives longas |
-| Duração mín./máx. | Tamanho de cada corte. O padrão é de 25 a 75 s, que funciona bem no TikTok |
-| Enquadramento | **Seguir o rosto**: corta na pessoa (bom para podcast e câmera única). **Fundo desfocado**: mostra a cena inteira (bom para jogos, telas e várias pessoas). **Automático**: escolhe sozinho |
+| Quantidade de cortes | "Automático" gera todos os assuntos com nota boa (60+), no mínimo 3. Uma live de 6 h pode render dezenas de cortes. Você também pode fixar um número |
+| Enquadramento | **Seguir o rosto**: corta na pessoa em cena e acompanha as trocas de câmera (ideal para podcast e mesacast). **Fundo desfocado**: mostra a cena inteira (bom para planos abertos, jogos e telas). **Automático**: escolhe sozinho |
 | Transcrição | A legenda do YouTube é instantânea. O Whisper é mais preciso, mas demora mais (veja abaixo) |
 | Download | **Só os trechos**: baixa apenas o áudio e depois só os pedaços escolhidos. É o ideal para lives de 5 a 7 h, porque economiza GBs |
 
@@ -115,7 +129,8 @@ Use em vídeos **seus** ou em vídeos cujo dono autorizou os cortes (muitos cana
 app.py                 servidor web (FastAPI)
 static/index.html      interface
 pipeline/media.py      download (yt-dlp), legendas, Whisper, volume do áudio
-pipeline/highlights.py escolha dos trechos (Claude ou heurística)
+pipeline/highlights.py cortes por assunto completo (Claude ou segmentação automática)
+pipeline/trending.py   sugestões de vídeos em alta
 pipeline/render.py     vídeo vertical, legendas animadas (ASS) e thumbs
 pipeline/jobs.py       fila de processamento
 fonts/                 Anton e Montserrat (licença OFL)

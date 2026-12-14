@@ -207,8 +207,7 @@ def youtube_captions(url: str, out_dir: Path, lang: str = "pt") -> list[dict] | 
 _whisper_cache: dict = {}
 
 
-def whisper_transcribe(path: Path, model_size: str, lang: str, duration: float,
-                       progress_cb=None) -> list[dict]:
+def _whisper_model(model_size, progress_cb=None):
     from faster_whisper import WhisperModel
 
     if model_size not in _whisper_cache:
@@ -221,14 +220,22 @@ def whisper_transcribe(path: Path, model_size: str, lang: str, duration: float,
             device = "cpu"
         compute = "float16" if device == "cuda" else "int8"
         _whisper_cache[model_size] = WhisperModel(model_size, device=device, compute_type=compute)
-    model = _whisper_cache[model_size]
-    # o áudio é decodificado pelo ffmpeg em blocos de 10 min: usa pouca memória
-    # mesmo em lives de 7 horas e não depende da biblioteca PyAV
-    sr, block = 16000, 600
-    words, offset = [], 0.0
-    while offset < max(duration, 1):
+    return _whisper_cache[model_size]
+
+
+def whisper_transcribe(path: Path, model_size: str, lang: str, duration: float,
+                       progress_cb=None, start: float = 0.0) -> list[dict]:
+    """Transcreve [start, start+duration] do arquivo (duration=0: até o fim).
+    O áudio é decodificado pelo ffmpeg em blocos de 10 min: usa pouca memória mesmo
+    em lives de muitas horas e não depende da biblioteca PyAV."""
+    model = _whisper_model(model_size, progress_cb)
+    sr, block = 16000, 600.0
+    stop = start + duration if duration else float("inf")
+    words, offset = [], start
+    while offset < stop:
+        length = min(block, stop - offset)
         raw = subprocess.run(
-            ["ffmpeg", "-v", "error", "-ss", f"{offset}", "-t", f"{block}", "-i", str(path),
+            ["ffmpeg", "-v", "error", "-ss", f"{offset:.3f}", "-t", f"{length:.3f}", "-i", str(path),
              "-vn", "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"],
             capture_output=True, check=True).stdout
         if len(raw) < sr:  # acabou
@@ -245,12 +252,12 @@ def whisper_transcribe(path: Path, model_size: str, lang: str, duration: float,
                     words.append({"start": offset + float(w.start), "end": offset + float(w.end),
                                   "text": t})
             if progress_cb and duration:
-                now = offset + seg.end
-                progress_cb(min(1.0, now / duration),
-                            f"Transcrevendo com Whisper ({_fmt(now)} de {_fmt(duration)})")
-        offset += block
-        if not duration and len(raw) < block * sr * 2:
+                done = offset - start + seg.end
+                progress_cb(min(1.0, done / duration),
+                            f"Transcrevendo com Whisper ({_fmt(done)} de {_fmt(duration)})")
+        if len(raw) < int(length * sr * 2) - sr * 2:  # leu menos que o pedido: fim do arquivo
             break
+        offset += block
     return words
 
 

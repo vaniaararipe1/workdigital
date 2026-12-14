@@ -44,25 +44,97 @@ def detect_faces(frame):
     return [tuple(int(v / scale) for v in f) for f in faces]
 
 
-def analyze_layout(frames, layout: str, src_w: int, src_h: int):
-    """Decide o enquadramento: 'rosto' (corta seguindo o rosto) ou 'desfoque'."""
-    if src_h >= src_w:  # já é vertical
+def track_layout(src: Path, start: float, end: float, layout: str, src_w: int, src_h: int):
+    """Analisa o trecho a 4 quadros/s e decide o enquadramento.
+
+    - 'rosto': corte 9:16 que acompanha o rosto em cena. A cada troca de câmera (comum em
+      podcast/mesacast) o enquadramento pula para o rosto da nova cena.
+    - 'desfoque': vídeo inteiro no centro + fundo desfocado (planos abertos com várias pessoas,
+      jogos, tela compartilhada).
+    """
+    if src_h >= src_w:
         return {"mode": "vertical"}
-    centers, sizes = [], []
-    for _, fr in frames:
-        faces = detect_faces(fr)
-        if faces:
-            x, y, fw, fh = max(faces, key=lambda f: f[2] * f[3])
-            centers.append(x + fw / 2)
-            sizes.append(fw / src_w)
-    ratio = len(centers) / max(1, len(frames))
-    spread = (np.std(centers) / src_w) if centers else 1
     if layout == "desfoque":
         return {"mode": "desfoque"}
-    if layout == "rosto" or (ratio >= 0.5 and spread < 0.18):
-        cx = float(np.median(centers)) if centers else src_w / 2
-        return {"mode": "rosto", "cx": cx}
-    return {"mode": "desfoque"}
+    sw = 480
+    sh = int(round(src_h * sw / src_w / 2)) * 2
+    proc = subprocess.run(
+        ["ffmpeg", "-v", "error", "-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", "-i", str(src),
+         "-vf", f"fps=4,scale={sw}:{sh}", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"],
+        capture_output=True)
+    fsize = sw * sh * 3
+    n = len(proc.stdout) // fsize
+    if n == 0:
+        return {"mode": "desfoque"}
+    frames = np.frombuffer(proc.stdout[: n * fsize], dtype=np.uint8).reshape(n, sh, sw, 3)
+    det = _face_detector()
+    crop_frac = (src_h * 9 / 16) / src_w
+    samples, prev_small = [], None
+    for i in range(n):
+        gray = cv2.cvtColor(frames[i], cv2.COLOR_BGR2GRAY)
+        small = cv2.resize(gray, (64, 36)).astype(np.float32)
+        cut = prev_small is not None and float(np.abs(small - prev_small).mean()) > 28
+        prev_small = small
+        faces = det.detectMultiScale(cv2.equalizeHist(gray), 1.1, 6, minSize=(22, 22))
+        faces = [f for f in faces if f[2] >= sw * 0.04]
+        cx, wide = None, False
+        if len(faces):
+            big = max(faces, key=lambda f: f[2] * f[3])
+            cx = (big[0] + big[2] / 2) / sw
+            xs = [(f[0] + f[2] / 2) / sw for f in faces if f[2] >= big[2] * 0.6]
+            wide = len(xs) >= 2 and (max(xs) - min(xs)) > crop_frac * 0.9
+        samples.append({"t": i / 4, "cut": cut, "cx": cx, "wide": wide})
+
+    face_ratio = sum(s["cx"] is not None for s in samples) / n
+    wide_ratio = sum(s["wide"] for s in samples) / n
+    if layout != "rosto" and (face_ratio < 0.4 or wide_ratio > 0.5):
+        return {"mode": "desfoque"}
+
+    # agrupa por cena (entre cortes de câmera) e usa a mediana da posição do rosto
+    scenes, cur = [], [samples[0]]
+    for s in samples[1:]:
+        if s["cut"]:
+            scenes.append(cur)
+            cur = [s]
+        else:
+            cur.append(s)
+    scenes.append(cur)
+    segs, last_cx = [], 0.5
+    for sc in scenes:
+        xs = [s["cx"] for s in sc if s["cx"] is not None]
+        cx = float(np.median(xs)) if xs else last_cx
+        # pessoa andando numa cena longa: divide em pedaços de 4 s
+        if xs and len(sc) > 32 and (max(xs) - min(xs)) > crop_frac * 0.5:
+            for k in range(0, len(sc), 16):
+                part = sc[k:k + 16]
+                pxs = [s["cx"] for s in part if s["cx"] is not None]
+                pcx = float(np.median(pxs)) if pxs else cx
+                segs.append([part[0]["t"], part[-1]["t"] + 0.25, pcx])
+        else:
+            segs.append([sc[0]["t"], sc[-1]["t"] + 0.25, cx])
+        last_cx = segs[-1][2]
+    # junta cenas vizinhas com enquadramento quase igual e remove cenas curtíssimas
+    merged = []
+    for sgm in segs:
+        if merged and (abs(sgm[2] - merged[-1][2]) < 0.04 or sgm[1] - sgm[0] < 0.6):
+            merged[-1][1] = sgm[1]
+        else:
+            merged.append(sgm)
+    for sgm in merged:
+        sgm[2] *= src_w
+    return {"mode": "rosto", "segments": merged[:150]}
+
+
+def cx_at(plan, t_rel):
+    segs = plan.get("segments") or [[0, 1e9, plan.get("cx", 0)]]
+    for a, b, cx in segs:
+        if t_rel < b:
+            return cx
+    return segs[-1][2]
+
+
+def _crop_x(cx, cw, src_w):
+    return int(min(max(cx - cw / 2, 0), src_w - cw))
 
 
 def _video_filter(plan, src_w, src_h):
@@ -71,8 +143,11 @@ def _video_filter(plan, src_w, src_h):
                 f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:black,setsar=1")
     if plan["mode"] == "rosto":
         cw = int(src_h * 9 / 16) // 2 * 2
-        x = int(min(max(plan["cx"] - cw / 2, 0), src_w - cw))
-        return f"crop={cw}:{src_h}:{x}:0,scale={W}:{H},setsar=1"
+        segs = plan["segments"]
+        expr = str(_crop_x(segs[-1][2], cw, src_w))
+        for a, b, cx in reversed(segs[:-1]):
+            expr = f"if(lt(t,{b:.2f}),{_crop_x(cx, cw, src_w)},{expr})"
+        return f"crop={cw}:{src_h}:'{expr}':0,scale={W}:{H},setsar=1"
     # desfoque: fundo borrado + vídeo inteiro no centro, levemente ampliado
     fg_w = int(W * 1.18) // 2 * 2
     return (
@@ -192,13 +267,13 @@ def _frame_quality(fr):
 
 
 def pick_best_frame(frames):
-    return max(frames, key=lambda tf: _frame_quality(tf[1]))
+    return max(frames, key=lambda tf: _frame_quality(tf[1]))  # (t, frame)
 
 
-def _vertical_bg(img: Image.Image, plan, src_w, src_h) -> Image.Image:
+def _vertical_bg(img: Image.Image, plan, src_w, src_h, t_rel=0.0) -> Image.Image:
     if plan["mode"] == "rosto":
         cw = int(src_h * 9 / 16)
-        x = int(min(max(plan["cx"] - cw / 2, 0), src_w - cw))
+        x = _crop_x(cx_at(plan, t_rel), cw, src_w)
         return img.crop((x, 0, x + cw, src_h)).resize((W, H), Image.LANCZOS)
     if plan["mode"] == "vertical":
         return img.resize((W, H), Image.LANCZOS)
@@ -229,9 +304,12 @@ def _wrap(draw, text, font, max_w):
     return lines
 
 
-def make_thumb(frame_bgr, plan, src_w, src_h, text, highlight, out_path: Path, accent=(255, 229, 0)):
+def make_thumb(frame_bgr, plan, src_w, src_h, text, highlight, out_path: Path, t_rel=0.0,
+               accent=(255, 229, 0)):
     img = Image.fromarray(cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB))
-    img = _vertical_bg(img, plan, src_w, src_h)
+    if (img.width, img.height) != (src_w, src_h):
+        img = img.resize((src_w, src_h))
+    img = _vertical_bg(img, plan, src_w, src_h, t_rel)
     img = ImageEnhance.Contrast(img).enhance(1.12)
     img = ImageEnhance.Color(img).enhance(1.18)
     img = ImageEnhance.Sharpness(img).enhance(1.3)

@@ -25,15 +25,12 @@ YTDLP_COOKIES_FROM_BROWSER = os.environ.get("YTDLP_COOKIES_FROM_BROWSER", "").st
 YTDLP_COOKIES_FILE = os.environ.get("YTDLP_COOKIES_FILE", "").strip()
 
 DEFAULTS = {
-    "num_clips": 0,          # 0 = automático (conforme a duração do vídeo)
-    "min_dur": 25,
-    "max_dur": 75,
+    "num_clips": 0,          # 0 = automático: todos os assuntos bons do vídeo
     "mode": "auto",          # auto | ia | heuristica
     "transcription": "auto", # auto (legenda do YouTube, senão Whisper) | whisper
     "whisper_model": "small",
     "language": "pt",
     "layout": "auto",        # auto | rosto | desfoque
-    "subtitles": True,
     "hook_overlay": True,
     "download": "trechos",   # trechos (só baixa os cortes) | completo
 }

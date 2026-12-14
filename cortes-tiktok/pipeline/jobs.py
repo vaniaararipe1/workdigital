@@ -169,9 +169,9 @@ def _process(job_id):
 
     url = job["url"]
     full_video: Path | None = Path(job["local_file"]) if job.get("local_file") else None
-    heatmap, title = [], job["title"]
+    heatmap, title, channel, desc, tags = [], job["title"], "", "", []
 
-    # 1) origem --------------------------------------------------------
+    # 1) origem (qualquer duração: o vídeo é lido em streaming) ------------
     cb = _progress_cb(job_id, "download")
     if url:
         cb(0, "Lendo informações do vídeo no YouTube")
@@ -179,10 +179,12 @@ def _process(job_id):
         if info.get("is_live") or info.get("live_status") in ("is_live", "is_upcoming"):
             raise RuntimeError("is live")
         title = info.get("title") or url
+        channel = info.get("channel") or info.get("uploader") or ""
+        desc = (info.get("description") or "")[:1500]
+        tags = (info.get("tags") or [])[:20]
         heatmap = info.get("heatmap") or []
         dur = float(info.get("duration") or 0)
-        _update(job_id, title=title, duration=dur,
-                thumbnail=info.get("thumbnail", ""), channel=info.get("uploader", ""))
+        _update(job_id, title=title, duration=dur, thumbnail=info.get("thumbnail", ""), channel=channel)
         log(f"Vídeo: {title} ({media.fmt_time(dur)})"
             + (" — com dados de 'mais repetidos'" if heatmap else ""))
         if p["download"] == "completo":
@@ -192,8 +194,8 @@ def _process(job_id):
             analysis_src = media.download_audio(url, work, cb)
     else:
         analysis_src = full_video
-        _update(job_id, title=Path(job["source_name"]).stem)
         title = Path(job["source_name"]).stem
+        _update(job_id, title=title)
     meta = media.probe(analysis_src)
     duration = meta["duration"] or job.get("duration") or 0
     _update(job_id, duration=duration)
@@ -208,7 +210,7 @@ def _process(job_id):
         if words:
             log(f"Usando legendas do YouTube ({len(words)} palavras) — rápido!")
     if not words:
-        log(f"Transcrevendo com Whisper ({p['whisper_model']}). Em lives longas isso demora.")
+        log(f"Transcrevendo com Whisper ({p['whisper_model']}). Em vídeos longos isso demora.")
         try:
             words = media.whisper_transcribe(analysis_src, p["whisper_model"], p["language"],
                                              duration, cb)
@@ -224,12 +226,13 @@ def _process(job_id):
     cb = _progress_cb(job_id, "audio")
     loud = media.loudness_per_second(analysis_src, cb, duration)
 
-    # 4) seleção ----------------------------------------------------------
+    # 4) seleção por assunto completo -----------------------------------
     cb = _progress_cb(job_id, "selecao")
-    n = int(p["num_clips"]) or highlights.auto_num_clips(duration)
-    min_dur, max_dur = float(p["min_dur"]), float(p["max_dur"])
-    if duration < min_dur:
-        min_dur = max_dur = max(5.0, duration)
+    n = int(p["num_clips"] or 0)
+    context = (f"Vídeo: {title}\nCanal/podcast: {channel or 'desconhecido'}\n"
+               + (f"Tags: {', '.join(tags)}\n" if tags else "")
+               + (f"Descrição (início): {desc}\n" if desc else ""))
+    context_tags = [channel] if channel else []
     clips = None
     use_ai = p["mode"] in ("auto", "ia") and len(sents) >= 5
     if use_ai and not highlights.claude_available():
@@ -238,20 +241,20 @@ def _process(job_id):
         use_ai = False
     if use_ai:
         try:
-            clips = highlights.ai_highlights(sents, duration, n, min_dur, max_dur, title, log, cb)
+            clips = highlights.ai_highlights(sents, duration, n, context, log, cb)
             _update(job_id, analysis="IA (Claude)")
-            log(f"IA escolheu {len(clips)} cortes.")
+            log(f"IA escolheu {len(clips)} assuntos completos.")
         except Exception as e:  # noqa: BLE001
             log(f"IA falhou ({e.__class__.__name__}: {str(e)[:150]}). Usando modo sem IA.")
             clips = None
     if not clips:
         clips = highlights.heuristic_highlights(words, sents, loud, heatmap, duration, n,
-                                                min_dur, max_dur, title, cb)
+                                                context_tags, title, cb)
         _update(job_id, analysis="Automática (sem IA)")
-        log(f"Selecionados {len(clips)} cortes pela análise automática.")
+        log(f"Selecionados {len(clips)} assuntos pela análise automática.")
     clips.sort(key=lambda c: -c["score"])
 
-    # 5) render ------------------------------------------------------------
+    # 5) render: todo corte sai legendado ------------------------------
     cb = _progress_cb(job_id, "render")
     done = []
     for i, c in enumerate(clips):
@@ -273,30 +276,41 @@ def _process(job_id):
                     src, s0, e0 = full_video, c["start"], c["end"]
             vm = media.probe(src)
             sw, sh = vm.get("width", 1920), vm.get("height", 1080)
-            frames = render.sample_frames(src, s0, e0, 14)
-            plan = render.analyze_layout(frames, p["layout"], sw, sh) if frames else {"mode": "desfoque"}
+            plan = render.track_layout(src, s0, e0, p["layout"], sw, sh)
 
+            # legenda: palavras da transcrição; se faltar, transcreve o próprio trecho
             clip_words = [dict(w, start=w["start"] - c["start"] + s0, end=w["end"] - c["start"] + s0)
                           for w in words if c["start"] - 1 < w["start"] < c["end"] + 1]
+            if len(clip_words) < (e0 - s0) * 0.6:
+                log(f"Corte {num}: transcrevendo o trecho para garantir a legenda.")
+                try:
+                    clip_words = media.whisper_transcribe(src, p["whisper_model"], p["language"],
+                                                          e0 - s0, None, start=s0) or clip_words
+                except Exception as e:  # noqa: BLE001
+                    log(f"Corte {num}: Whisper falhou ({str(e)[:80]}).")
             ass = render.build_ass(clip_words, s0, e0, c.get("title", ""), work / f"corte_{num}.ass",
-                                   subtitles=p["subtitles"], hook_overlay=p["hook_overlay"])
+                                   subtitles=True, hook_overlay=p["hook_overlay"])
             # o .ass precisa estar na mesma pasta da saída (caminho relativo no ffmpeg)
             ass_local = d / ass.name
             shutil.copy(ass, ass_local)
-            out = render.render_clip(src, s0, e0, plan, sw, sh,
-                                     ass_local if (p["subtitles"] or p["hook_overlay"]) else None,
-                                     d / f"corte_{num}.mp4")
+            out = render.render_clip(src, s0, e0, plan, sw, sh, ass_local, d / f"corte_{num}.mp4")
             ass_local.unlink(missing_ok=True)
 
+            frames = render.sample_frames(src, s0, e0, 14)
             if frames:
-                _, best = render.pick_best_frame(frames)
+                t_best, best = render.pick_best_frame(frames)
                 render.make_thumb(best, plan, sw, sh, c.get("thumb_text") or c["title"],
-                                  c.get("thumb_highlight", ""), d / f"corte_{num}_thumb.jpg")
+                                  c.get("thumb_highlight", ""), d / f"corte_{num}_thumb.jpg",
+                                  t_rel=t_best - s0)
+            hashtags = c.get("hashtags") or []
+            caption = c.get("caption") or c.get("description") or ""
             item = {
                 "num": num, "start": round(c["start"], 2), "end": round(c["end"], 2),
                 "duration": round(c["end"] - c["start"], 1), "score": c["score"],
-                "title": c.get("title", ""), "thumb_text": c.get("thumb_text", ""),
-                "hook": c.get("hook", ""), "description": c.get("description", ""),
+                "topic": c.get("topic", ""), "title": c.get("title", ""),
+                "thumb_text": c.get("thumb_text", ""), "hook": c.get("hook", ""),
+                "caption": caption, "hashtags": hashtags,
+                "description": (caption + "\n\n" + " ".join(hashtags)).strip(),
                 "reason": c.get("reason", ""), "layout": plan["mode"],
                 "video": out.name, "thumb": f"corte_{num}_thumb.jpg" if frames else "",
                 "source_link": (f"{url}{'&' if '?' in url else '?'}t={int(c['start'])}" if url else ""),
@@ -304,18 +318,17 @@ def _process(job_id):
             done.append(item)
             _update(job_id, clips=done)
             log(f"Corte {num} pronto ({media.fmt_time(c['start'])}–{media.fmt_time(c['end'])}, "
-                f"nota {c['score']}).")
+                f"{int(c['end'] - c['start'])} s, nota {c['score']}).")
         except Exception as e:  # noqa: BLE001
             traceback.print_exc()
             log(f"Corte {num} falhou: {str(e)[:200]}")
 
-    # limpeza dos arquivos grandes temporários
     for f in work.glob("trecho_*"):
         f.unlink(missing_ok=True)
     if not done:
         raise RuntimeError("Nenhum corte pôde ser gerado.")
     _update(job_id, status="concluído", progress=100, stage="fim",
-            message=f"{len(done)} cortes prontos!")
+            message=f"{len(done)} cortes prontos, todos legendados!")
 
 
 def build_zip(job_id) -> Path:
@@ -328,7 +341,8 @@ def build_zip(job_id) -> Path:
             z.write(d / c["video"], c["video"])
             if c["thumb"]:
                 z.write(d / c["thumb"], c["thumb"])
-            lines += [f"CORTE {c['num']} — nota {c['score']}", f"Título: {c['title']}",
-                      f"Legenda do post: {c['description']}", f"Trecho original: {c['source_link']}", ""]
+            lines += [f"CORTE {c['num']} — nota {c['score']} — {c.get('topic', '')}",
+                      f"Título: {c['title']}", "Legenda do post:", c["description"],
+                      f"Trecho original: {c['source_link']}", "", "-" * 40, ""]
         z.writestr("legendas_dos_posts.txt", "\n".join(lines))
     return zp
