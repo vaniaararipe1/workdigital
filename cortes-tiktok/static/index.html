@@ -4,6 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cortes TikTok</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#0d0d12">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Cortes">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <style>
   :root{--bg:#0d0d12;--card:#17171f;--line:#2a2a36;--txt:#f2f2f5;--mut:#9a9aab;--acc:#fe2c55;--acc2:#25f4ee;--ok:#3ddc84;--yel:#ffe500}
   *{box-sizing:border-box}
@@ -77,14 +84,40 @@
   .angles{margin:0;padding-left:18px;font-size:12px;color:#ccc}
   .spin{display:inline-block;width:14px;height:14px;border:2px solid var(--mut);border-top-color:transparent;border-radius:50%;animation:sp 1s linear infinite;vertical-align:middle;margin-right:6px}
   @keyframes sp{to{transform:rotate(360deg)}}
-  @media(max-width:600px){.row{flex-direction:column}button.main{padding:14px}}
+  .btn.post{background:linear-gradient(90deg,var(--acc2),#3d7bff);border:0;color:#000;font-weight:800}
+  .tip{font-size:12px;color:var(--acc2)}
+  .cel{display:none;margin-left:auto}
+  .modal{position:fixed;inset:0;background:#000c;display:none;align-items:center;justify-content:center;z-index:20;padding:16px}
+  .modal.on{display:flex}
+  .modal .box{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:22px;max-width:420px;width:100%;text-align:center}
+  .qr{background:#fff;border-radius:12px;padding:10px;width:240px;height:240px;margin:14px auto}
+  .qr svg{width:100%;height:100%}
+  .big{font-size:28px;font-weight:800;letter-spacing:4px;color:var(--yel)}
+  .linkbox{word-break:break-all;background:#0f0f15;border-radius:10px;padding:10px;font-size:14px}
+  @media(max-width:600px){
+    .row{flex-direction:column}button.main{padding:14px;min-height:48px}
+    header{padding:16px 14px 4px;flex-wrap:wrap}header h1{font-size:22px}
+    main{padding:8px 12px 40px}.card{padding:14px;border-radius:14px}
+    .clips,.sug{grid-template-columns:minmax(0,1fr)}
+    .btn{padding:11px 12px;font-size:14px;flex:1 1 auto;text-align:center}
+    .tabs .tab{flex:1;padding:10px 8px}
+    input[type=text]{font-size:16px}
+  }
 </style>
 </head>
 <body>
 <header>
   <h1>✂️ Cortes <span>TikTok</span></h1>
   <span id="iaBadge" class="badge">verificando IA…</span>
+  <button class="btn cel" id="celBtn" onclick="abrirCelular()">📱 Usar no celular</button>
 </header>
+<div class="modal" id="celModal" onclick="if(event.target===this)this.classList.remove('on')">
+  <div class="box">
+    <h3 style="margin:0">📱 Usar no celular</h3>
+    <div id="celBody" class="mut" style="margin-top:10px">Carregando…</div>
+    <button class="btn" style="margin-top:14px" onclick="$('#celModal').classList.remove('on')">Fechar</button>
+  </div>
+</div>
 <main>
   <div class="tabs" style="margin:6px 0 16px">
     <button class="tab on" data-p="gerar">✂️ Gerar cortes</button>
@@ -269,11 +302,66 @@ function clipHTML(j, c) {
       ${c.caption ? `<div class="desc">${esc(c.caption)}</div>` : ''}
       ${(c.hashtags||[]).length ? `<div class="tags">${c.hashtags.map(h => `<span>${esc(h)}</span>`).join('')}</div>` : ''}
       <div class="btns">
-        <a class="btn p" href="${dl}${c.video}">⬇ MP4</a>
+        <button class="btn post" onclick="postar(this, '${dl}${c.video}', ${esc(JSON.stringify(c.description || ''))})">📲 Postar no TikTok / Instagram</button>
+        <a class="btn p" href="${dl}${c.video}" download>⬇ MP4</a>
         ${c.thumb ? `<a class="btn" href="${dl}${c.thumb}">⬇ Thumb</a>` : ''}
         ${c.description ? `<button class="btn" onclick="copy(this, ${esc(JSON.stringify(c.description))})">Copiar legenda + hashtags</button>` : ''}
       </div>
+      <div class="tip" hidden></div>
     </div></div>`;
+}
+
+// Postar: 1º toque copia legenda+hashtags e prepara o vídeo; 2º toque abre o menu de
+// compartilhar do celular (TikTok, Instagram, Salvar vídeo…).
+async function postar(btn, url, text) {
+  const tip = btn.closest('.info').querySelector('.tip');
+  if (btn._file) {
+    try {
+      await navigator.share({files: [btn._file], text});
+      btn.textContent = '✅ Enviado — postar de novo';
+    } catch (e) { if (e.name !== 'AbortError') tip.textContent = 'Não deu para compartilhar: ' + e.message; }
+    return;
+  }
+  try { await navigator.clipboard.writeText(text); } catch {}
+  tip.hidden = false;
+  tip.textContent = '✅ Legenda + hashtags copiadas. No TikTok/Instagram, é só colar na descrição.';
+  const canFiles = navigator.canShare && navigator.canShare({files: [new File([''], 'x.mp4', {type: 'video/mp4'})]});
+  if (!canFiles) {  // computador ou navegador sem compartilhamento de arquivos: baixa o vídeo
+    const a = document.createElement('a'); a.href = url; a.download = ''; document.body.appendChild(a); a.click(); a.remove();
+    tip.textContent += ' O vídeo foi baixado: abra o app e escolha o vídeo na galeria.';
+    return;
+  }
+  btn.disabled = true;
+  try {
+    const r = await fetch(url);
+    const total = +r.headers.get('content-length') || 0;
+    const reader = r.body.getReader(); const parts = []; let got = 0;
+    for (;;) {
+      const {done, value} = await reader.read(); if (done) break;
+      parts.push(value); got += value.length;
+      btn.textContent = total ? `Preparando vídeo… ${Math.round(got / total * 100)}%` : `Preparando… ${(got / 1e6).toFixed(0)} MB`;
+    }
+    btn._file = new File(parts, url.split('/').pop(), {type: 'video/mp4'});
+    btn.textContent = '📲 Toque para enviar ao TikTok / Instagram';
+  } catch (e) { btn.textContent = '📲 Postar no TikTok / Instagram'; tip.textContent = 'Falha ao preparar o vídeo: ' + e.message; }
+  btn.disabled = false;
+}
+
+async function abrirCelular() {
+  $('#celModal').classList.add('on');
+  const r = await fetch('/api/celular'); const c = await r.json();
+  if (c.url) {
+    $('#celBody').innerHTML = `Aponte a câmera do celular para o código:<div class="qr">${c.qr}</div>
+      <div class="linkbox">${esc(c.url)}</div><p>Senha:</p><div class="big">${esc(c.senha)}</div>
+      <p class="mut">No celular, depois de entrar: menu do navegador → <b>Adicionar à tela inicial</b> para usar como app.
+      Deixe este computador ligado enquanto usa.</p>`;
+  } else if (c.status === 'desligado') {
+    $('#celBody').innerHTML = `O modo celular está desligado. Feche este programa e abra pelo arquivo <b>iniciar-celular</b>
+      (<code>iniciar-celular.bat</code> no Windows ou <code>./iniciar-celular.sh</code> no Mac/Linux).`;
+  } else {
+    $('#celBody').innerHTML = c.error ? `<span class="err">${esc(c.error)}</span>` : '<span class="spin"></span>Criando o link seguro… aguarde alguns segundos.';
+    if (!c.error) setTimeout(() => $('#celModal').classList.contains('on') && abrirCelular(), 3000);
+  }
 }
 
 function sw(btn, which) {
@@ -292,10 +380,17 @@ async function buscarSugestoes(atualizar) {
   $('#sList').innerHTML = '';
   $('#sInfo').innerHTML = '<span class="spin"></span>Buscando vídeos em alta… (pode levar até 1–2 min)';
   try {
-    const q = new URLSearchParams({periodo: $('#sPeriodo').value, termo: $('#sTermo').value, atualizar: !!atualizar});
-    const r = await fetch('/api/sugestoes?' + q);
-    const j = await r.json();
-    if (!r.ok) throw new Error(j.detail || 'Erro');
+    const base = {periodo: $('#sPeriodo').value, termo: $('#sTermo').value};
+    let j, first = true;
+    for (;;) {
+      const r = await fetch('/api/sugestoes?' + new URLSearchParams({...base, atualizar: first && !!atualizar}));
+      j = await r.json(); first = false;
+      if (!r.ok) throw new Error(j.detail || 'Erro');
+      if (j.status === 'erro') throw new Error(j.msg);
+      if (j.status === 'pronto') break;
+      $('#sInfo').innerHTML = `<span class="spin"></span>${esc(j.msg)}… (pode levar 1–2 min)`;
+      await new Promise(res => setTimeout(res, 2500));
+    }
     $('#sInfo').textContent = `${j.items.length} vídeos · fonte: ${j.source} · ranking: ${j.analysis} · atualizado ${j.updated}`;
     $('#sList').innerHTML = j.items.map((v, i) => `<div class="sv">
       <div class="th"><img src="${v.thumbnail}" alt="" loading="lazy"><span class="r">#${i+1}</span><span class="d">${fmt(v.duration)}</span></div>
@@ -325,7 +420,9 @@ async function history_() {
     const s = await (await fetch('/api/status')).json();
     $('#iaBadge').textContent = s.ia ? 'IA ativa (Claude)' : 'IA desligada — modo automático';
     $('#iaBadge').classList.toggle('on', s.ia);
+    if (!s.remoto) { $('#celBtn').style.display = 'inline-block'; if (s.celular.url) $('#celBtn').textContent = '📱 Celular: ligado'; }
   } catch {}
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
   history_();
   if (location.hash.length > 1) open_(location.hash.slice(1));
 })();

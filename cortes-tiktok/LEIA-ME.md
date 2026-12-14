@@ -45,6 +45,28 @@ Na primeira execução ele instala as dependências, o que leva alguns minutos. 
 
 ---
 
+## 📱 Usar no celular (e postar direto no TikTok/Instagram)
+
+O computador faz o trabalho pesado: baixa, transcreve e corta. Isso é necessário porque o YouTube bloqueia servidores na nuvem. O celular acessa por um **link seguro (https) com senha**, de qualquer lugar, inclusive no 4G.
+
+1. No computador, abra pelo arquivo **`iniciar-celular.bat`** (Windows) ou **`./iniciar-celular.sh`** (Mac/Linux).
+   - Na primeira vez ele instala o `cloudflared`, o programa gratuito da Cloudflare que cria o link seguro.
+   - No Mac: `brew install cloudflared`.
+2. Aparecem o **link**, a **senha** e um **QR code**, na janela preta e também no botão **📱 Usar no celular** da página.
+3. No celular, aponte a câmera para o QR code (ou digite o link) e entre com a senha.
+   - O celular fica conectado: não precisa digitar a senha de novo.
+4. Para usar como app, toque no menu do navegador e depois em **Adicionar à tela inicial**.
+5. Em cada corte, toque em **📲 Postar no TikTok / Instagram**:
+   - 1º toque: copia a legenda + hashtags e prepara o vídeo (mostra a porcentagem);
+   - 2º toque: abre o menu de compartilhar do celular. Escolha **TikTok**, **Instagram** ou **Salvar vídeo**;
+   - no app, cole a legenda na descrição: ela já está copiada.
+
+Importante:
+- O computador e a janela do programa precisam ficar **ligados** enquanto você usa no celular.
+- O link muda cada vez que você abre o `iniciar-celular`. É só ler o QR code de novo.
+- A senha fica guardada em `saida/.senha`. Para definir a sua, use a variável `CORTES_SENHA`. Depois de 10 senhas erradas, o acesso fica bloqueado por 10 minutos.
+- Pelo celular, prefira colar **links do YouTube**. Enviar arquivo de vídeo do celular funciona só para arquivos de até ~100 MB (limite do link gratuito).
+
 ## Ligar a IA (recomendado)
 
 A IA escolhe trechos com muito mais critério: história completa, gancho forte, final com impacto. Ela também escreve os títulos, os textos das thumbs e as legendas dos posts. Sem a IA, o sistema ainda funciona, mas os títulos saem tirados direto da fala.
@@ -133,5 +155,6 @@ pipeline/highlights.py cortes por assunto completo (Claude ou segmentação auto
 pipeline/trending.py   sugestões de vídeos em alta
 pipeline/render.py     vídeo vertical, legendas animadas (ASS) e thumbs
 pipeline/jobs.py       fila de processamento
+pipeline/remote.py     modo celular: link seguro (Cloudflare Tunnel) + senha
 fonts/                 Anton e Montserrat (licença OFL)
 ```
