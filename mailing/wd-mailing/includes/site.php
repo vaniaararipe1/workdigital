@@ -3,11 +3,12 @@
 defined( 'ABSPATH' ) || exit;
 
 /**
+ * Só funciona com a opção "Formulário do site" ligada em Configurações (nasce desligada).
  * Todo envio bem-sucedido do formulário de contato (/wd/v1/contato, do tema) entra no mailing.
  * Quem marcou a caixinha entra como ativo; quem não marcou fica guardado, mas não recebe campanhas.
  */
 add_filter( 'rest_request_after_callbacks', function ( $resposta, $handler, $pedido ) {
-	if ( 'POST' !== $pedido->get_method() || '/wd/v1/contato' !== untrailingslashit( strtolower( $pedido->get_route() ) ) ) {
+	if ( ! wdm_config( 'ligar_site' ) || 'POST' !== $pedido->get_method() || '/wd/v1/contato' !== untrailingslashit( strtolower( $pedido->get_route() ) ) ) {
 		return $resposta;
 	}
 	if ( is_wp_error( $resposta ) || ( $resposta instanceof WP_REST_Response && $resposta->get_status() >= 400 ) ) {

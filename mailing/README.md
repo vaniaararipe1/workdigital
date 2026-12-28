@@ -9,6 +9,10 @@ Plugin de email marketing para o WordPress da Work Digital (workdigital.art.br).
 
 O plugin nasce em **modo simulação**: nenhum email sai até você escolher "Envio real" em Configurações.
 
+## Ligar o formulário do site
+
+A ligação nasce **desligada**. Para ativar: Configurações → Formulário do site.
+
 ## Ligar o envio real (Brevo)
 
 1. Crie a conta e autentique o domínio na Brevo, com os registros de DNS que ela indicar.
@@ -30,7 +34,7 @@ Confira no primeiro teste se o cabeçalho `List-Unsubscribe` chegou: a documenta
 
 Quem se descadastrou só volta por conta própria, pelo site. Quem marcou spam não volta. Popups da RD Station não passam pelo WordPress e não entram aqui.
 
-O plugin depende do endpoint `/wd/v1/contato` do tema e dos campos `nome`, `email`, `empresa` e `marketing`.
+Com a ligação ativa, o plugin depende do endpoint `/wd/v1/contato` do tema e dos campos `nome`, `email`, `empresa` e `marketing`.
 
 ## Envio
 

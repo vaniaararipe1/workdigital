@@ -243,6 +243,7 @@ function wdm_acao_config( $id, $p ) {
 	$cfg  = get_option( 'wdm_config', array() );
 	$novo = array(
 		'modo'            => 'brevo' === ( $p['modo'] ?? '' ) ? 'brevo' : 'simulado',
+		'ligar_site'      => empty( $p['ligar_site'] ) ? 0 : 1,
 		'brevo_chave'     => trim( (string) ( $p['brevo_chave'] ?? '' ) ) ?: ( $cfg['brevo_chave'] ?? '' ), // Em branco mantém a atual.
 		'remetente_nome'  => sanitize_text_field( $p['remetente_nome'] ?? '' ),
 		'remetente_email' => wdm_normalizar_email( $p['remetente_email'] ?? '' ),
@@ -533,6 +534,7 @@ function wdm_tela_config() {
 	echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
 	wdm_campos_acao( 'config' );
 	echo '<table class="form-table"><tr><th>Modo</th><td><label><input type="radio" name="modo" value="simulado"' . checked( $c['modo'], 'simulado', false ) . '> Simulação (nenhum email sai)</label><br><label><input type="radio" name="modo" value="brevo"' . checked( $c['modo'], 'brevo', false ) . '> Envio real pela Brevo</label></td></tr>'
+		. '<tr><th>Formulário do site</th><td><label><input type="checkbox" name="ligar_site" value="1"' . checked( $c['ligar_site'], 1, false ) . '> Colocar no mailing quem preencher o formulário de contato</label><p class="description">Desligado, nada do formulário entra aqui. Só recebe campanhas quem marcar a caixinha de aceite.</p></td></tr>'
 		. '<tr><th><label for="wdm-chave">Chave da API da Brevo</label></th><td><input class="regular-text" type="password" id="wdm-chave" name="brevo_chave" autocomplete="new-password" placeholder="' . ( $c['brevo_chave'] ? 'Já configurada. Em branco, mantém a atual.' : '' ) . '"' . ( $fixa ? ' disabled' : '' ) . '><p class="description">' . ( $fixa ? 'Definida no wp-config.php.' : 'Mais seguro: definir WDM_BREVO_CHAVE no wp-config.php.' ) . '</p></td></tr>';
 	$campo( 'remetente_nome', 'Nome do remetente' );
 	$campo( 'remetente_email', 'Email do remetente', 'email', 'O domínio precisa estar autenticado na Brevo.' );
@@ -542,5 +544,5 @@ function wdm_tela_config() {
 	echo '</table><button class="button button-primary">Salvar configurações</button></form>';
 	echo '<div class="wdm-caixa"><h2>Aviso automático da Brevo</h2><p>Cadastre este endereço como webhook transacional na Brevo para receber entregas, erros e reclamações. Ele contém um código secreto: não compartilhe.</p><p><input class="large-text code" readonly aria-label="Endereço do webhook" value="' . esc_attr( add_query_arg( 'token', get_option( 'wdm_token_webhook' ), rest_url( 'wd-mailing/v1/brevo' ) ) ) . '"></p>'
 		. '<h2>Fila de envio</h2><p>Última execução: <strong>' . esc_html( $tick ? wp_date( 'd/m/Y H:i', $tick ) : 'ainda não rodou' ) . '</strong>. ' . ( time() - $tick > 900 ? 'Se este horário ficar parado, peça à hospedagem um cron a cada minuto para <code>' . esc_html( site_url( 'wp-cron.php?doing_wp_cron' ) ) . '</code>.' : 'Funcionando.' ) . '</p>'
-		. '<h2>Formulário de newsletter</h2><p>Use <code>[wd_newsletter]</code> em qualquer página ou artigo. O formulário de contato do site já está ligado e não precisa de ajuste.</p></div></div>';
+		. '<h2>Formulário de newsletter</h2><p>Use <code>[wd_newsletter]</code> em qualquer página ou artigo.</p></div></div>';
 }

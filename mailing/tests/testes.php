@@ -59,6 +59,10 @@ $modo = function ( $m, $limite = 280 ) {
 
 echo "== Site\n";
 $zerar();
+delete_option( 'wdm_config' );
+$post( '/wd/v1/contato', array( 'email' => 'antes@ex.com.br', 'marketing' => '1' ) );
+$ok( 'desligado por padrão: formulário não entra', null === $porEmail( 'antes@ex.com.br' ) );
+update_option( 'wdm_config', array( 'ligar_site' => 1 ) );
 $post( '/wd/v1/contato', array( 'nome' => 'Ana Lima', 'email' => 'Ana@Ex.com.br', 'empresa' => 'Lima', 'marketing' => '1' ) );
 $ok( 'com a caixinha marcada entra ativo', 'ativo' === $porEmail( 'ana@ex.com.br' )->status );
 $post( '/wd/v1/contato', array( 'nome' => 'Bia', 'email' => 'bia@ex.com.br' ) );

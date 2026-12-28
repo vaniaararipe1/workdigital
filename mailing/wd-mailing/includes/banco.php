@@ -109,6 +109,7 @@ function wdm_instalar() {
 function wdm_config( $chave = null ) {
 	$cfg = wp_parse_args( get_option( 'wdm_config', array() ), array(
 		'modo'            => 'simulado',
+		'ligar_site'      => 0,
 		'brevo_chave'     => '',
 		'remetente_nome'  => 'Work Digital',
 		'remetente_email' => 'hello@workdigital.art.br',
