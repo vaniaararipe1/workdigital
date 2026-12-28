@@ -1,0 +1,9 @@
+.wdm-news-campos{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+.wdm-news-campos p{flex:1 1 200px;margin:0}
+.wdm-news label{display:block;margin-bottom:6px;font-size:14px}
+.wdm-news input{box-sizing:border-box;width:100%;padding:13px 14px;border:1px solid #8a8697;border-radius:8px;background:#fff;color:#262626;font:inherit}
+.wdm-news button{padding:14px 24px;border:0;border-radius:8px;background:#6025e1;color:#fff;font:inherit;font-weight:700;cursor:pointer}
+.wdm-news button:disabled{opacity:.6}
+.wdm-news input:focus-visible,.wdm-news button:focus-visible{outline:3px solid #bda4ff;outline-offset:2px}
+.wdm-news .wdm-news-extra{position:absolute;left:-9999px}
+.wdm-news-aviso{margin:12px 0 0;font-size:13px;line-height:1.5}
